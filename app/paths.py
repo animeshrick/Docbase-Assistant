@@ -1,9 +1,3 @@
-"""
-paths.py - the one place that knows where the project lives on disk.
-
-Every module imports these instead of counting ".." from its own file, so moving
-a module between folders can no longer break its file paths.
-"""
 from pathlib import Path
 
 

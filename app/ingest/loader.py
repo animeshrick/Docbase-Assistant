@@ -1,7 +1,10 @@
 import logging
 from pathlib import Path    
 from llama_cloud import LlamaCloud
+import pdfplumber
 from app.config import get_required_setting
+from app.paths import RAW_DOCS_DIR
+import pdfplumber
 
 
 def parse_pdf_with_llama_cloud(pdf_path: Path):
@@ -12,15 +15,27 @@ def parse_pdf_with_llama_cloud(pdf_path: Path):
     file_obj = client.files.create(file=str(pdf_path), purpose="parse")
 
     # Submit the parsing request and wait for completion
-    result = client.parsing.parse(
-        file_id=file_obj.id,
-        tier="agentic",
-        version="latest",
-        expand=["markdown"],
-    )
+    try:
+        result = client.parsing.parse(
+            file_id=file_obj.id,
+            tier="agentic",
+            version="latest",
+            expand=["markdown"],
+        )
+    except Exception as e:
+        logging.error(f"Error while parsing {pdf_path}: {e}")
+        raise
+
+    # pages_markdown = [page.markdown for page in result.markdown.pages]
+    # full_markdown = "\n\n".join(pages_markdown)
+    parts = []
+    for page_number, page in enumerate(result.markdown.pages, start=1):
+        parts.append(f"--- Page {page_number} ---")
+        parts.append(page.markdown)
+    full_markdown = "\n\n".join(parts)
 
     output_md_path = pdf_path.with_suffix(".md")
-    output_md_path.write_text(result.markdown_full or "")
+    output_md_path.write_text(full_markdown or "")
     
     # output_txt_path = pdf_path.with_suffix(".txt")
     # output_txt_path.write_text(result.text_full or "")
@@ -29,3 +44,35 @@ def parse_pdf_with_llama_cloud(pdf_path: Path):
                 #  f"{len(result.text_full or '')} chars of text to {output_txt_path}")
 
     return result
+
+
+def parse_pdf_with_pdfplumber(pdf_path: Path):
+    page_results = []
+    with pdfplumber.open(pdf_path) as pdf:
+        for page_number, page in enumerate(pdf.pages, start=1):
+            text = page.extract_text()
+            tables = page.extract_tables()
+            
+            if text:
+                page_results.append(f"--- Page {page_number} ---\n{text}")
+            else:
+                page_results.append(f"--- Page {page_number} ---\nNo text found on this page.")
+                print("No text found on this page.")
+
+            for table_number, table in enumerate(tables, start=1):
+                page_results.append(f"[Table {table_number} on page {page_number}]")
+                for row in table:
+                    page_results.append(" | ".join(str(cell or "") for cell in row))
+
+    return page_results
+
+
+if __name__ == "__main__":
+    pdf_files = sorted(RAW_DOCS_DIR.glob("*.pdf"))
+    for pdf_file in pdf_files:
+        try:
+            parse_pdf_with_pdfplumber(pdf_file)
+            # parse_pdf_with_llama_cloud(pdf_file)
+            print(f"Done: {pdf_file.name}")
+        except Exception as error:
+            print(f"Failed on {pdf_file.name}: {error}")
