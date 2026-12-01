@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+streamlit
+pypdf
+pdfplumber
+voyageai
+chromadb
+rank-bm25
+groq
+python-dotenv
+pytest
