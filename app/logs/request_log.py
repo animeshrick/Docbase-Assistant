@@ -12,8 +12,8 @@ def write_log(log_file_name: str, message: str, data=None, log_level=logging.INF
         handler = logging.FileHandler(log_dir / file_name, encoding="utf-8")
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         logger.addHandler(handler)
-        logger.setLevel(log_level)
+        logger.setLevel(logging.INFO)
         logger.propagate = False
 
     text = message if data is None else f"{message} | {data}"
-    logger.info(text)
+    logger.log(log_level, text)

@@ -10,10 +10,10 @@ Entitlements, approval, year-end rules and maternity leave
 
 ### POLICY AT A GLANCE
 
-* **Casual leave** ó 2 days credited on 1 January plus 1 day each month, giving 14 paid working days over a full leave year (1 January to 31 December)
-* **Sick leave** ó 3 paid working days, credited in full on 1 January. Casual and sick leave together give 17 days a year
-* **Maternity leave** ó 3 months (90 calendar days) paid, for female employees, can be taken more than once; supporting document verified by HR
-* **Company holidays** ó Published site-wise each year; meet all locally mandatory holidays
+* **Casual leave** ‚Äî 2 days credited on 1 January plus 1 day each month, giving 14 paid working days over a full leave year (1 January to 31 December)
+* **Sick leave** ‚Äî 3 paid working days, credited in full on 1 January. Casual and sick leave together give 17 days a year
+* **Maternity leave** ‚Äî 3 months (90 calendar days) paid, for female employees, can be taken more than once; supporting document verified by HR
+* **Company holidays** ‚Äî Published site-wise each year; meet all locally mandatory holidays
 
 ### 1. Purpose and coverage
 
@@ -39,7 +39,7 @@ Maternity leave: female employees get 3 months (90 calendar days) of paid matern
 
 ## 4. Request and approval
 
-1. Apply on the Leave page of the <u>HR Assistant</u>, or ask the assistant in chat, for example ìApply leave for 10th Nov, 2026 for full dayî. The assistant shows what it understood and the leave is applied only after you reply yes to confirm. Maternity leave can be applied only on the website.
+1. Apply on the Leave page of the <u>HR Assistant</u>, or ask the assistant in chat, for example ‚ÄúApply leave for 10th Nov, 2026 for full day‚Äù. The assistant shows what it understood and the leave is applied only after you reply yes to confirm. Maternity leave can be applied only on the website.
 
 2. One request can cover at most 7 consecutive days (maternity leave has no such limit); for a longer absence, submit more than one request. Full-day and half-day requests are both allowed; a half day is a single date. Two requests cannot cover the same date.
 

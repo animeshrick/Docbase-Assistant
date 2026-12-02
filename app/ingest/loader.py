@@ -1,5 +1,5 @@
 import logging
-from pathlib import Path    
+from pathlib import Path
 from llama_cloud import LlamaCloud
 from app.config import get_required_setting
 from app.logs.request_log import write_log
@@ -9,7 +9,7 @@ from app.ingest.cleanup import cleanup_text
 
 
 def parse_pdf_with_llama_cloud(pdf_path: Path):
-    write_log("llama_cloud_parse.log","Running parse_pdf_with_llama_cloud..... ", str(pdf_path))
+    write_log("llama_cloud_parse.log", "Running parse_pdf_with_llama_cloud..... ", str(pdf_path))
 
     llama_cloud_api_key = get_required_setting("LLAMA_CLOUD_API_KEY")
     client = LlamaCloud(api_key=llama_cloud_api_key)
@@ -26,29 +26,23 @@ def parse_pdf_with_llama_cloud(pdf_path: Path):
             expand=["markdown"],
         )
     except Exception as e:
-        write_log("llama_cloud_parse.log","Error while parsing", f"{str(pdf_path)}: {e}", logging.ERROR)
+        write_log("llama_cloud_parse.log", "Error while parsing", f"{str(pdf_path)}: {e}", logging.ERROR)
         raise
 
-    # pages_markdown = [page.markdown for page in result.markdown.pages]
-    # full_markdown = "\n\n".join(pages_markdown)
+    # Build one markdown string with a page marker before each page
     parts = []
     for page_number, page in enumerate(result.markdown.pages, start=1):
         parts.append(f"--- Page {page_number} ---")
         parts.append(page.markdown)
     full_markdown = "\n\n".join(parts)
-    write_log("full_markdown.log","full markdown", str(full_markdown))
 
-    # output_md_path = pdf_path.with_suffix(".md")
-    output_md_path = pdf_path.with_name(pdf_path.stem + "_llama_cleaned.md")
+    # Save the raw output, then the cleaned output (both utf-8)
+    raw_md_path = pdf_path.with_name(pdf_path.stem + "_llama.md")
+    raw_md_path.write_text(full_markdown, encoding="utf-8")
+
     cleaned, _ = cleanup_text(full_markdown)
-    write_log("cleaned.log","cleaned text", str(cleaned))
-    output_md_path.write_text(cleaned or "")
-    
-    # output_txt_path = pdf_path.with_suffix(".txt")
-    # output_txt_path.write_text(result.text_full or "")
-    
-    # logging.info(f"Wrote {len(result.markdown_full or '')} chars of markdown to {output_md_path}, "
-                #  f"{len(result.text_full or '')} chars of text to {output_txt_path}")
+    clean_md_path = pdf_path.with_name(pdf_path.stem + "_clean.md")
+    clean_md_path.write_text(cleaned, encoding="utf-8")
 
     return result
 

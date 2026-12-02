@@ -16,7 +16,7 @@ Notice, handover, lawful payments and relieving documents
 
 Treat every exit respectfully; document the last working day (LWD), continuity of work and all lawful dues. This policy covers voluntary resignation, retirement, fixed-term expiry and employer-initiated separation, with additional due process and notice where required by law.
 
-**IMPORTANT** Critical: the internal ìfull-and-final within 15 working daysî target does NOT extend legal wage or leave-encashment deadlines. Do not hold statutorily due wages until an employee finishes asset clearance or signs a release.
+**IMPORTANT** Critical: the internal ‚Äúfull-and-final within 15 working days‚Äù target does NOT extend legal wage or leave-encashment deadlines. Do not hold statutorily due wages until an employee finishes asset clearance or signs a release.
 
 ### **2. Resignation and notice**
 

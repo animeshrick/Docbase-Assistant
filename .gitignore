@@ -3,5 +3,6 @@ __pycache__/
 .env
 data/chroma/
 data/docs/*.pdf
+data/docs/*.md
 data/logs/
 app/logs/*.db
