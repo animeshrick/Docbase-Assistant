@@ -1,11 +1,11 @@
 import logging
 from pathlib import Path    
 from llama_cloud import LlamaCloud
-import pdfplumber
 from app.config import get_required_setting
 from app.logs.request_log import write_log
 from app.paths import RAW_DOCS_DIR
-import pdfplumber
+# import pdfplumber
+from app.ingest.cleanup import cleanup_text
 
 
 def parse_pdf_with_llama_cloud(pdf_path: Path):
@@ -26,7 +26,7 @@ def parse_pdf_with_llama_cloud(pdf_path: Path):
             expand=["markdown"],
         )
     except Exception as e:
-        write_log("llama_cloud_parse.log","Error while parsing", f"{str(pdf_path)}: {e}", log_level=logging.ERROR)
+        write_log("llama_cloud_parse.log","Error while parsing", f"{str(pdf_path)}: {e}", logging.ERROR)
         raise
 
     # pages_markdown = [page.markdown for page in result.markdown.pages]
@@ -36,10 +36,13 @@ def parse_pdf_with_llama_cloud(pdf_path: Path):
         parts.append(f"--- Page {page_number} ---")
         parts.append(page.markdown)
     full_markdown = "\n\n".join(parts)
+    write_log("full_markdown.log","full markdown", str(full_markdown))
 
     # output_md_path = pdf_path.with_suffix(".md")
-    output_md_path = pdf_path.with_name(pdf_path.stem + "_llama.md")
-    output_md_path.write_text(full_markdown or "")
+    output_md_path = pdf_path.with_name(pdf_path.stem + "_llama_cleaned.md")
+    cleaned = cleanup_text(full_markdown)
+    write_log("cleaned.log","cleaned text", str(cleaned))
+    output_md_path.write_text(cleaned or "")
     
     # output_txt_path = pdf_path.with_suffix(".txt")
     # output_txt_path.write_text(result.text_full or "")
@@ -82,4 +85,4 @@ if __name__ == "__main__":
             # parse_pdf_with_pdfplumber(pdf_file)
             parse_pdf_with_llama_cloud(pdf_file)
         except Exception as error:
-            write_log("llama_cloud_parse.log","Error while parsing", f"{str(pdf_file)}: {error}", log_level=logging.ERROR)
+            write_log("llama_cloud_parse.log","Error while parsing", f"{str(pdf_file)}: {error}", logging.ERROR)

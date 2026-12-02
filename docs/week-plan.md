@@ -10,6 +10,7 @@ Rule: you write the core code yourself. Use Claude for review, explanations and 
 - Table check (before chunking): run pdfplumber on the leave and performance policy PDFs, pages with tables (leave types on page 2 of 01, rating-to-increment on page 2 of 02). Check that each table row stays on one line with its labels and numbers, and that column values are not mixed up.
 - If pdfplumber breaks the tables, test LlamaParse on the same pages, but only after confirming you may upload the company documents to its cloud. Keep the result in the same row format (source, page, text).
 - Deliverable: a script that prints chunks with page numbers from a PDF.
+- NOTE: LlamaParse handles all tables, and pdfplumber is used only for plain text if at all
 
 ## Week 2: Embeddings and vector search
 - Embed all chunks with Voyage AI (model set in `EMBED_MODEL`, default `voyage-4-lite`). Check the current free-token balance first, and embed in batches to stay under the free-tier limits (3 RPM, 10K TPM without a payment method).
