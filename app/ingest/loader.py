@@ -3,12 +3,13 @@ from pathlib import Path
 from llama_cloud import LlamaCloud
 import pdfplumber
 from app.config import get_required_setting
+from app.logs.request_log import write_log
 from app.paths import RAW_DOCS_DIR
 import pdfplumber
 
 
 def parse_pdf_with_llama_cloud(pdf_path: Path):
-    print("Running parse_pdf_with_llama_cloud..... {}".format(pdf_path))
+    write_log("llama_cloud_parse.log","Running parse_pdf_with_llama_cloud..... ", str(pdf_path))
 
     llama_cloud_api_key = get_required_setting("LLAMA_CLOUD_API_KEY")
     client = LlamaCloud(api_key=llama_cloud_api_key)
@@ -25,7 +26,7 @@ def parse_pdf_with_llama_cloud(pdf_path: Path):
             expand=["markdown"],
         )
     except Exception as e:
-        logging.error(f"Error while parsing {pdf_path}: {e}")
+        write_log("llama_cloud_parse.log","Error while parsing", f"{str(pdf_path)}: {e}", log_level=logging.ERROR)
         raise
 
     # pages_markdown = [page.markdown for page in result.markdown.pages]
@@ -51,7 +52,6 @@ def parse_pdf_with_llama_cloud(pdf_path: Path):
 '''
 # Not effiecnt to extract text and tables separately.
 def parse_pdf_with_pdfplumber(pdf_path: Path):
-    print("Running parse_pdf_with_pdfplumber...")
     page_results = []
     with pdfplumber.open(pdf_path) as pdf:
         for page_number, page in enumerate(pdf.pages, start=1):
@@ -62,7 +62,6 @@ def parse_pdf_with_pdfplumber(pdf_path: Path):
                 page_results.append(f"--- Page {page_number} ---\n{text}")
             else:
                 page_results.append(f"--- Page {page_number} ---\nNo text found on this page.")
-                print("No text found on this page.")
 
             for table_number, table in enumerate(tables, start=1):
                 page_results.append(f"[Table {table_number} on page {page_number}]")
@@ -83,4 +82,4 @@ if __name__ == "__main__":
             # parse_pdf_with_pdfplumber(pdf_file)
             parse_pdf_with_llama_cloud(pdf_file)
         except Exception as error:
-            print(f"Failed on {pdf_file.name}: {error}")
+            write_log("llama_cloud_parse.log","Error while parsing", f"{str(pdf_file)}: {error}", log_level=logging.ERROR)

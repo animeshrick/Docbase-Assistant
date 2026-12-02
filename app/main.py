@@ -6,7 +6,6 @@ app = FastAPI(title="Docbase Assistant")
 
 @app.get("/")
 async def root():
-	write_log( "Root endpoint accessed", "---")
 	return {"message": "Docbase Assistant API"}
 
 
