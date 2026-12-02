@@ -1,4 +1,4 @@
-SemicolonItes / PEOPLE & CULTURE
+--- Page 1 ---
 
 HUMAN RESOURCES / POLICY HR-LEAVE-001
 
@@ -27,11 +27,7 @@ Provide predictable rest and time off while meeting applicable employee protecti
 * The working week is Monday to Friday. Saturday and Sunday are fixed weekly offs and are never counted as leave.
 * Sick leave (3 days) is credited in full on 1 January. Casual leave is credited as 2 days on 1 January plus 1 day on the first of every month, giving 14 days over a full leave year. Leave can be taken only up to the balance held; days waiting for approval are counted against the balance.
 
-APPROVED | HR-LEAVE-001 | 2026-11-05 | Page 1
-
----
-
-SemicolonItes / PEOPLE & CULTURE
+--- Page 2 ---
 
 * No category of employee is deprived of legally mandated leave because of probation, rating, notice period or employment label.
 
@@ -53,11 +49,7 @@ Maternity leave: female employees get 3 months (90 calendar days) of paid matern
 
 5. HR checks available balance, category and legal entitlements before posting any loss of pay.
 
-APPROVED | HR-LEAVE-001 | 2026-11-05 | Page 2
-
----
-
-SemicolonItes / PEOPLE & CULTURE
+--- Page 3 ---
 
 A supporting document is not required for casual leave, or for a sick leave request of 2 days or less. A single sick leave request longer than 2 days must carry a supporting document, uploaded by the employee. Maternity leave always needs a supporting document. Medical information is handled confidentially and only what is necessary is requested.
 
@@ -83,15 +75,11 @@ A supporting document is not required for casual leave, or for a sick leave requ
 * HR audits balances quarterly and reconciles them with payroll and statutory registers.
 * Any exception above company entitlements needs HR Head approval; no exception can waive legal rights.
 
-APPROVED | HR-LEAVE-001 | 2026-11-05 | Page 3
-
----
-
-SemicolonItes / PEOPLE & CULTURE
+--- Page 4 ---
 
 ## CTO Approval & Document Control
 
-This document is designated Approved for SemicolonItes. The CTO name and typed signature below are provided by the requester for document presentation. The typed entry has not been independently authenticated; confirm authorization against SemicolonItes approval records before treating this document as evidence of an executed approval.
+*This document is designated Approved for SemicolonItes. The CTO name and typed signature below are provided by the requester for document presentation. The typed entry has not been independently authenticated; confirm authorization against SemicolonItes approval records before treating this document as evidence of an executed approval.*
 
 * **Company**: SemicolonItes
 * **Document ID and version**: HR-LEAVE-001 | v1.4
@@ -102,5 +90,3 @@ This document is designated Approved for SemicolonItes. The CTO name and typed s
 * **Document updated (YYYY-MM-DD)**: 2026-11-25
 
 Legal and operational note: Applicable law and more protective employment terms prevail. Statutory entitlements, operational contacts and approval authenticity require verification prior to real-world implementation.
-
-APPROVED | HR-LEAVE-001 | 2026-11-05 | Page 4

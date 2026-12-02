@@ -8,6 +8,8 @@ import pdfplumber
 
 
 def parse_pdf_with_llama_cloud(pdf_path: Path):
+    print("Running parse_pdf_with_llama_cloud..... {}".format(pdf_path))
+
     llama_cloud_api_key = get_required_setting("LLAMA_CLOUD_API_KEY")
     client = LlamaCloud(api_key=llama_cloud_api_key)
 
@@ -34,7 +36,8 @@ def parse_pdf_with_llama_cloud(pdf_path: Path):
         parts.append(page.markdown)
     full_markdown = "\n\n".join(parts)
 
-    output_md_path = pdf_path.with_suffix(".md")
+    # output_md_path = pdf_path.with_suffix(".md")
+    output_md_path = pdf_path.with_name(pdf_path.stem + "_llama.md")
     output_md_path.write_text(full_markdown or "")
     
     # output_txt_path = pdf_path.with_suffix(".txt")
@@ -45,8 +48,10 @@ def parse_pdf_with_llama_cloud(pdf_path: Path):
 
     return result
 
-
+'''
+# Not effiecnt to extract text and tables separately.
 def parse_pdf_with_pdfplumber(pdf_path: Path):
+    print("Running parse_pdf_with_pdfplumber...")
     page_results = []
     with pdfplumber.open(pdf_path) as pdf:
         for page_number, page in enumerate(pdf.pages, start=1):
@@ -64,15 +69,18 @@ def parse_pdf_with_pdfplumber(pdf_path: Path):
                 for row in table:
                     page_results.append(" | ".join(str(cell or "") for cell in row))
 
+    output_md_path = pdf_path.with_name(pdf_path.stem + "_pdfplumber.md")
+    output_md_path.write_text("\n\n".join(page_results), encoding="utf-8")
+
     return page_results
+'''
 
 
 if __name__ == "__main__":
     pdf_files = sorted(RAW_DOCS_DIR.glob("*.pdf"))
     for pdf_file in pdf_files:
         try:
-            parse_pdf_with_pdfplumber(pdf_file)
-            # parse_pdf_with_llama_cloud(pdf_file)
-            print(f"Done: {pdf_file.name}")
+            # parse_pdf_with_pdfplumber(pdf_file)
+            parse_pdf_with_llama_cloud(pdf_file)
         except Exception as error:
             print(f"Failed on {pdf_file.name}: {error}")
