@@ -1,11 +1,12 @@
 from fastapi import FastAPI
-from pathlib import Path
+from app.logs.request_log import write_log
 
 
 app = FastAPI(title="Docbase Assistant")
 
 @app.get("/")
 async def root():
+	write_log( "Root endpoint accessed", "---")
 	return {"message": "Docbase Assistant API"}
 
 
