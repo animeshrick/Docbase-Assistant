@@ -40,7 +40,7 @@ def parse_pdf_with_llama_cloud(pdf_path: Path):
 
     # output_md_path = pdf_path.with_suffix(".md")
     output_md_path = pdf_path.with_name(pdf_path.stem + "_llama_cleaned.md")
-    cleaned = cleanup_text(full_markdown)
+    cleaned, _ = cleanup_text(full_markdown)
     write_log("cleaned.log","cleaned text", str(cleaned))
     output_md_path.write_text(cleaned or "")
     

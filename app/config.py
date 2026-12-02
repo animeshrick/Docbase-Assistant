@@ -7,8 +7,7 @@ The .env file is listed in .gitignore, so it is never committed.
 import os
 
 from dotenv import load_dotenv
-from uvicorn import logging
-
+import logging
 from app.logs.request_log import write_log
 from app.paths import PROJECT_ROOT
 
@@ -21,7 +20,7 @@ def get_required_setting(setting_name):
     
     setting_value = os.getenv(setting_name)
     if not setting_value:
-        write_log("config.log", f"Missing setting {setting_name}. Add it to the .env file.", log_level=logging.ERROR)
+        write_log("config.log", f"Missing setting {setting_name}. Add it to the .env file.", logging.ERROR)
         raise RuntimeError(f"Missing setting {setting_name}. Add it to the .env file.")
     return setting_value
 

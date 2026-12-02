@@ -1,5 +1,4 @@
 from fastapi import FastAPI
-from app.logs.request_log import write_log
 
 
 app = FastAPI(title="Docbase Assistant")
