@@ -53,3 +53,7 @@ def cleanup_text(text: str) -> tuple[str, str]:
     )
 
     return "\n".join(kept), "\n".join(metadata_lines)
+
+
+def html_tables_to_markdown(text):
+    pass
