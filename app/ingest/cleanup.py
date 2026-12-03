@@ -59,6 +59,8 @@ def cleanup_text(text: str) -> tuple[str, str]:
             continue
         stripped = re.sub(r"</?u>", "", stripped)
         kept.append(stripped)
+        # extra filter to remove duplicate
+        
 
     write_log(
         "cleanup.log",

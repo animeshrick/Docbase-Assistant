@@ -6,7 +6,7 @@ from app.logs.request_log import write_log
 from app.paths import RAW_DOCS_DIR
 from app.ingest.chunker import build_chunks
 
-clean_file = RAW_DOCS_DIR / "01_Leave_and_Holiday_Policy_clean.md"
+clean_file = RAW_DOCS_DIR / "03_Resignation_Exit_and_FNF_Policy_clean.md"
 chunks = build_chunks(clean_file)
 
 

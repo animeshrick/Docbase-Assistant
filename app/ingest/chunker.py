@@ -95,6 +95,8 @@ def keep_tables_whole(section_text):
     if after.strip():
         pieces.append(after)
 
+    write_log("keep_tables_whole.log", "keep_tables_whole", f"Split into {len(pieces)} pieces", logging.INFO)
+
     return pieces
 
 
@@ -126,6 +128,7 @@ def _split_table(table_text):
         current_words += row_words
 
     pieces.append("\n".join(current))
+    write_log("split_pieces.log", "split_pieces", f"Split into {len(pieces)} -- {pieces}", logging.INFO)
     return pieces
 
 
@@ -142,5 +145,26 @@ def build_chunks(file_path):
     tagged = tag_lines_with_pages(text)
     grouped = group_lines_by_section(tagged)
     write_log("group_lines_by_section.log", "Grouped Sections", f"{grouped}", logging.INFO)
-    # call it here: count_words
-    return grouped
+
+    chunks = []
+    for section in grouped:
+        section_text = "\n".join(line for _, line in section["lines"])
+        for piece in keep_tables_whole(section_text):
+            chunks.append({
+                "heading": section["heading"],
+                "pages": list(section["pages"]),
+                "text": piece,
+            })
+
+    write_log("build_chunks.log", "Total chunks", f"{len(chunks)} chunks", logging.INFO)
+
+    for number, chunk in enumerate(chunks, start=1):
+        write_log(
+            "build_chunks.log",
+            f"Chunk {number} | pages {chunk['pages']} | {chunk['heading']} | {count_words(chunk['text'])} words",
+            None,
+            logging.INFO,
+        )
+        write_log("build_chunks.log", f"Chunk {number} text", chunk["text"], logging.INFO)
+
+    return chunks
