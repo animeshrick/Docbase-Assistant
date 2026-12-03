@@ -70,8 +70,71 @@ def group_lines_by_section(tagged_lines):
     return result
 
 
-def keep_tables_whole(chunks):
-    pass
+MAX_CHUNK_WORDS = 375
+TABLE_BLOCK = re.compile(r"(?:^\|.*\|[ \t]*\r?$\n?)+", re.MULTILINE)
+
+def keep_tables_whole(section_text):
+    """
+    Split one section's text into pieces without cutting any table.
+
+    Text outside tables is kept in order. Each table is passed to
+    _split_table, which keeps small tables whole and splits big ones by row.
+    Returns a list of strings, in the same order as the input.
+    """
+    pieces = []
+    last_end = 0
+
+    for match in TABLE_BLOCK.finditer(section_text):
+        before = section_text[last_end:match.start()]
+        if before.strip():
+            pieces.append(before)
+        pieces.extend(_split_table(match.group(0)))
+        last_end = match.end()
+
+    after = section_text[last_end:]
+    if after.strip():
+        pieces.append(after)
+
+    return pieces
+
+
+def _split_table(table_text):
+    """
+    Return one or more pieces of a single markdown table.
+
+    A table that fits under MAX_CHUNK_WORDS is returned unchanged.
+    A bigger table is split by row. Every piece repeats the header
+    (first two lines) and never cuts a row in half.
+    """
+    lines = table_text.splitlines()
+    if count_words(table_text) <= MAX_CHUNK_WORDS or len(lines) <= 2:
+        return [table_text]
+
+    header = "\n".join(lines[:2])
+    header_words = count_words(header)
+    pieces = []
+    current = [header]
+    current_words = header_words
+
+    for row in lines[2:]:
+        row_words = count_words(row)
+        if current_words + row_words > MAX_CHUNK_WORDS and len(current) > 1:
+            pieces.append("\n".join(current))
+            current = [header]
+            current_words = header_words
+        current.append(row)
+        current_words += row_words
+
+    pieces.append("\n".join(current))
+    return pieces
+
+
+def count_words(text):
+    '''
+    It takes a piece of text and returns an approximate token count. The chunker compares that
+    number to a limit (about 500 tokens, which is roughly 375 words) and splits anything bigger.
+    '''
+    return 0 if not text else len(text.split())
 
 
 def build_chunks(file_path):
@@ -79,8 +142,5 @@ def build_chunks(file_path):
     tagged = tag_lines_with_pages(text)
     grouped = group_lines_by_section(tagged)
     write_log("group_lines_by_section.log", "Grouped Sections", f"{grouped}", logging.INFO)
+    # call it here: count_words
     return grouped
-
-
-def count_tokens(text):
-    pass
