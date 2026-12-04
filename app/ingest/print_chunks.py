@@ -1,5 +1,5 @@
 # main(): runs build_chunks on one file and prints each chunk with its pages and heading.
-
+# ONLY FOR DEDBUG PPURPOSES. NOT USED IN PRODUCTION.
 import logging
 
 from app.logs.request_log import write_log
