@@ -33,6 +33,94 @@ def cleanup_text_old(text: str) -> str:
     cut = next(i for i, line in enumerate(lines) if "CTO Approval" in line)
     return "\n".join(cut)
 
+PAGE_MARKER_RE = re.compile(r"^--- Page \d+ ---$")
+SEPARATOR_RE = re.compile(r"^\|[\s:|-]*\|$")
+
+'''
+    IP:
+    [
+        "### 4. Performance scoring",
+        "",
+        "| Dimension | Weight | Evidence examples |",
+        "| --- | --- | --- |",
+        "",
+        "--- Page 2 ---",
+        "",
+        "| Dimension | Weight | Evidence examples |",
+        "| --- | --- | --- |",
+        "| Objectives / delivery | 60% | Quality ... |",
+        "| Skills / collaboration | 20% | Technical judgement ... |",
+    ]
+    
+    OP:
+    [
+        "### 4. Performance scoring",
+        "",
+        "| Dimension | Weight | Evidence examples |",
+        "| --- | --- | --- |",
+        "--- Page 2 ---",
+        "| Objectives / delivery | 60% | Quality ... |",
+        "| Skills / collaboration | 20% | Technical judgement ... |",
+    ]
+'''
+def remove_repeated_table_headers(lines):
+    out = []
+    removed = 0
+    last_header = None        # (header, separator) of the last table kept
+    after_page_break = False  # True until a non-blank line that is not a table header
+
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+
+        if PAGE_MARKER_RE.match(stripped):
+            after_page_break = True
+            out.append(line)
+            i += 1
+            continue
+
+        if stripped == "":
+            out.append(line)
+            i += 1
+            continue
+
+        is_table_header = (
+            stripped.startswith("|")
+            and i + 1 < len(lines)
+            and SEPARATOR_RE.match(lines[i + 1].strip()) is not None
+        )
+
+        if is_table_header:
+            pair = (stripped, lines[i + 1].strip())
+            if after_page_break and pair == last_header:
+                # Same header right after a page break: drop it and its separator
+                removed += 1
+                # Keep the page marker, but close the blank gap on both sides of it,
+                # so the rows sit directly under the table they belong to
+                while out and out[-1].strip() == "":
+                    out.pop()
+                page_marker = out.pop()
+                while out and out[-1].strip() == "":
+                    out.pop()
+                out.append(page_marker)
+                i += 2
+                after_page_break = False
+                continue
+            last_header = pair
+            out.append(line)
+            out.append(lines[i + 1])
+            i += 2
+            after_page_break = False
+            continue
+
+        after_page_break = False
+        out.append(line)
+        i += 1
+
+    return out, removed
+
+
 def cleanup_text(text: str) -> tuple[str, str]:
     text = html_tables_to_markdown(text)
     lines = text.splitlines()
@@ -62,10 +150,12 @@ def cleanup_text(text: str) -> tuple[str, str]:
         # extra filter to remove duplicate
         
 
+    kept, duplicate_headers_removed = remove_repeated_table_headers(kept)
+
     write_log(
         "cleanup.log",
         "Cleanup text",
-        f"Original lines: {len(lines)}, Kept lines: {len(kept)}",
+        f"Original lines: {len(lines)}, Kept lines: {len(kept)}, Duplicate table headers removed: {duplicate_headers_removed}",
     )
 
     return "\n".join(kept), "\n".join(metadata_lines)
