@@ -1,4 +1,5 @@
-from app.ingest.chunker import MAX_CHUNK_WORDS, _split_table, keep_tables_whole, tag_lines_with_pages, count_words, group_lines_by_section
+from app.ingest.chunker import MAX_CHUNK_WORDS, _split_table, keep_tables_whole, tag_lines_with_pages, count_words, group_lines_by_section, build_chunks
+from app.paths import RAW_DOCS_DIR
 import pytest
 
 # =====================================================================
@@ -342,21 +343,38 @@ def test_split_table_trailing_newline():
 
 # ---------------------------------------------------------------- build_chunks
 
-@pytest.mark.skip(reason="TODO")
-def test_build_chunks_small_file(tmp_path):
+def test_build_chunks_small_file(tmp_path, monkeypatch):
     """
     Case 19 | build_chunks
     Input idea: write a short .md file into tmp_path with 2 page markers,
     2 headings and one small table, then call build_chunks on it.
     Check: every chunk has keys heading, pages, text; pages match the markers.
     """
-    # arrange
+    # arrange: silence the logger, so this test does not write into data/logs
+    monkeypatch.setattr("app.ingest.chunker.write_log", lambda *args, **kwargs: None)
+    table = "| A | B |\n|---|---|\n| 1 | 2 |"
+    file_text = (
+        "--- Page 1 ---\n"
+        "## Leave policy\n"
+        "Employees get 12 days.\n"
+        "--- Page 2 ---\n"
+        "### Annual cycle\n"
+        f"{table}\n"
+    )
+    file_path = tmp_path / "small_policy_clean.md"
+    file_path.write_text(file_text, encoding="utf-8")
     # act
-    # assert
+    chunks = build_chunks(file_path)
+    # assert: one chunk per section, and every chunk has exactly these 3 keys
+    assert len(chunks) == 2
+    for chunk in chunks:
+        assert set(chunk.keys()) == {"heading", "pages", "text"}
+    # assert: heading, pages and text of each chunk. The small table stays whole.
+    assert chunks[0] == {"heading": "Leave policy", "pages": [1], "text": "Employees get 12 days."}
+    assert chunks[1] == {"heading": "Annual cycle", "pages": [2], "text": table}
 
 
-@pytest.mark.skip(reason="TODO")
-def test_build_chunks_real_policy_files():
+def test_build_chunks_real_policy_files(monkeypatch):
     """
     Case 20 | build_chunks   (integration)
     Input idea: loop over RAW_DOCS_DIR.glob("*_clean.md")
@@ -366,6 +384,27 @@ def test_build_chunks_real_policy_files():
     heading in the file appears in at least one chunk.
     Verified on the 3 current files: all of these hold.
     """
-    # arrange
-    # act
-    # assert
+    # arrange: silence the logger, then collect the real cleaned policy files
+    monkeypatch.setattr("app.ingest.chunker.write_log", lambda *args, **kwargs: None)
+    policy_files = sorted(RAW_DOCS_DIR.glob("*_clean.md"))
+    assert policy_files, f"no *_clean.md files found in {RAW_DOCS_DIR}"
+    for file_path in policy_files:
+        # act
+        chunks = build_chunks(file_path)
+        # assert: the file produced chunks, and every chunk is well formed
+        assert chunks, f"{file_path.name}: no chunks"
+        for number, chunk in enumerate(chunks, start=1):
+            where = f"{file_path.name} chunk {number}"
+            assert chunk["text"].strip(), f"{where}: empty text"
+            assert chunk["pages"], f"{where}: no pages"
+            assert -1 not in chunk["pages"], f"{where}: page -1 (text before the first page marker)"
+            assert count_words(chunk["text"]) <= MAX_CHUNK_WORDS, f"{where}: over the word limit"
+            for line in chunk["text"].splitlines():
+                if line.startswith("|"):
+                    assert line.rstrip().endswith("|"), f"{where}: cut table row: {line}"
+        # assert: every ## or ### heading in the file reached at least one chunk
+        chunk_headings = {chunk["heading"] for chunk in chunks}
+        for line in file_path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("## ") or line.startswith("### "):
+                heading = line.lstrip("#").strip().replace("**", "")
+                assert heading in chunk_headings, f"{file_path.name}: heading missing from chunks: {heading}"
