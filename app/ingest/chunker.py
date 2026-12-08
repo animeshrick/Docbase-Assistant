@@ -95,7 +95,7 @@ def keep_tables_whole(section_text):
     if after.strip():
         pieces.append(after)
 
-    write_log("keep_tables_whole.log", "keep_tables_whole", f"Split into {len(pieces)} pieces", logging.INFO)
+    # write_log("keep_tables_whole.log", "keep_tables_whole", f"Split into {len(pieces)} pieces", logging.INFO)
 
     return pieces
 
@@ -144,7 +144,7 @@ def build_chunks(file_path):
     text = Path(file_path).read_text(encoding="utf-8")
     tagged = tag_lines_with_pages(text)
     grouped = group_lines_by_section(tagged)
-    write_log("group_lines_by_section.log", "Grouped Sections", f"{grouped}", logging.INFO)
+    # write_log("group_lines_by_section.log", "Grouped Sections", f"{grouped}", logging.INFO)
 
     chunks = []
     for section in grouped:
