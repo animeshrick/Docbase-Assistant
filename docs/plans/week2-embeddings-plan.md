@@ -27,6 +27,13 @@ Voyage (`voyage-4-lite`):
 - Free tier: 200 million free tokens per account for each of the three models. Price after that for voyage-4-lite: $0.02 per million tokens.
 - Rate-limit error: HTTP 429.
 
+Checked in the installed library and the owner's runs (10 Dec 2026):
+- `help(voyageai.Client)` shows `Client(api_key=None, max_retries=0, timeout=None, base_url=None)`. So `max_retries` and `timeout` exist.
+- Retry rules, from reading the installed source (not run): the client retries only on `RateLimitError` (HTTP 429), `ServiceUnavailableError` and `Timeout`. The wait grows from about 1 second and is capped at 16 seconds. `max_retries` is given to tenacity's `stop_after_attempt`, which counts total tries, not retries: 0 and 1 both mean one try, 3 means three tries. After the last try the original error is raised.
+- With a limit of 3 requests per minute, a wait of 1 to 16 seconds will probably hit 429 again. So D8 stays as written: our own gap between requests and our own retry with longer waits. Keep the client at the default `max_retries=0` so the two layers do not stack.
+- Same 3 sample texts, 4 runs: the vectors were identical each time (1024 numbers each, length 1). So the same text, model and `input_type` give the same vector. Query vectors can be cached for the Week 5 eval. This is shown for one small batch only.
+- Token counts for the 3 sample texts: the API reported `total_tokens` 29. The local `count_tokens` gave 32, which is 1 more per text. The local tokenizer probably adds a special token to each text (not verified). For batching this is the safe side: our count is a little higher than the billed count.
+
 Rate limits are confirmed for this account: the owner read 10,000 TPM and 3 RPM for `voyage-4-lite` in the dashboard on 10 Dec 2026. The public rate-limit page lists only Tier 1 numbers (2000 RPM and 16M TPM for voyage-4-lite, and Tier 1 needs a payment method), so for an account without a payment method the dashboard is the source of truth. `docs/week-plan.md` already says 3 RPM and 10K TPM, which now matches.
 
 Chroma (1.x, `chromadb==1.5.9` in requirements):
