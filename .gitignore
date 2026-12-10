@@ -6,3 +6,4 @@ data/docs/*.pdf
 data/docs/*.md
 data/logs/
 app/logs/*.db
+app/ingest/scratch.py

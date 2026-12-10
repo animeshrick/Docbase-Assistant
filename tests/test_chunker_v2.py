@@ -1,4 +1,5 @@
-from app.ingest.chunker import MAX_CHUNK_WORDS, _split_table, keep_tables_whole, tag_lines_with_pages, count_words, group_lines_by_section, build_chunks
+from app.ingest import chunker
+from app.ingest.chunker import MAX_CHUNK_TOKENS, _split_table, keep_tables_whole, tag_lines_with_pages, count_words, group_lines_by_section, build_chunks
 from app.paths import RAW_DOCS_DIR
 import pytest
 
@@ -6,7 +7,7 @@ import pytest
 # TODO templates (skipped). Remove @pytest.mark.skip from one test, fill
 # arrange / act / assert, run: pytest tests/test_chunker_v2.py -v
 # When you need them, add to the import line at the top:
-#   keep_tables_whole, _split_table, build_chunks, MAX_CHUNK_WORDS
+#   keep_tables_whole, _split_table, build_chunks, MAX_CHUNK_TOKENS
 #   and: from app.paths import RAW_DOCS_DIR
 # Expected values marked "verified" were checked by running the code in
 # a scratch copy on 2026-12-04. "Decide" means the code and the plan differ.
@@ -19,9 +20,8 @@ def test_tag_lines_text_before_first_marker():
     """
     Case 1 | tag_lines_with_pages
     Input idea: "hello\\n--- Page 1 ---\\nworld"
-    Today (verified): [(-1, "hello"), (1, "world")]
-    Decide: plan says page 1, code gives -1. This test pins the current
-    behaviour (-1). If you change chunker.py to give page 1, update the expected value.
+    Decision (8 Dec 2026): text before the first marker gets page 1, as the plan says.
+    Expected: [(1, "hello"), (1, "world")]
     """
     # Arrange: "hello" comes before any page marker
     text = "hello\n--- Page 1 ---\nworld"
@@ -29,8 +29,8 @@ def test_tag_lines_text_before_first_marker():
     # Act
     result = tag_lines_with_pages(text)
 
-    # Assert: a line before the first marker gets page -1 (no page known yet)
-    expected_result = [(-1, "hello"), (1, "world")]
+    # Assert: a line before the first marker gets page 1
+    expected_result = [(1, "hello"), (1, "world")]
     assert result == expected_result
 
 @pytest.mark.xfail(reason="BUG: marker with trailing spaces is not recognised")
@@ -38,7 +38,7 @@ def test_tag_lines_marker_with_trailing_space():
     """
     Case 2 | tag_lines_with_pages   [WARNING]
     Input idea: "--- Page 1 ---  \\nworld"  (two spaces after the marker)
-    Today (verified): marker NOT recognised, both lines get page -1.
+    Today (verified): marker NOT recognised, both lines get page 1 (the start page).
     Decide: strip the line before matching, or accept the limitation.
     """
     # Arrange
@@ -46,7 +46,7 @@ def test_tag_lines_marker_with_trailing_space():
     # Act
     result = tag_lines_with_pages(text)
     # Assert
-    expected_result = [(-1, "--- Page 1 ---  "), (-1, "world")]
+    expected_result = [(1, "--- Page 1 ---  "), (1, "world")]
     assert result == expected_result
 
 
@@ -254,7 +254,7 @@ def test_split_table_large_table_repeats_header():
     Case 15 | _split_table
     Input idea: header + separator + 200 rows like "| r0 | x |"
     Today (verified): 3 pieces. Check: every piece starts with the header,
-    every piece has at most MAX_CHUNK_WORDS words, all 200 rows are present
+    every piece has at most MAX_CHUNK_TOKENS tokens, all 200 rows are present
     exactly once, no row is cut.
     """
     # arrange
@@ -265,36 +265,37 @@ def test_split_table_large_table_repeats_header():
     result = _split_table(table_text)
     # assert: the table was really split
     assert len(result) > 1
-    # assert: every piece starts with the header and stays within the word limit
+    # assert: every piece starts with the header and stays within the token limit
     for piece in result:
         assert piece.startswith(header)
-        assert count_words(piece) <= MAX_CHUNK_WORDS
+        assert chunker.count_tokens(piece) <= MAX_CHUNK_TOKENS
     # assert: all 200 rows are present once, in order, none cut
     rebuilt_rows = []
     for piece in result:
         rebuilt_rows.extend(piece.splitlines()[2:])    # [2:] skips the header and separator
     assert rebuilt_rows == row_lines
 
-@pytest.mark.parametrize("total_words, expected_piece_count", [
-    (MAX_CHUNK_WORDS, 1),        # exactly at the limit: stays whole
-    (MAX_CHUNK_WORDS + 1, 2),    # one word over: splits
+@pytest.mark.parametrize("total_tokens, expected_piece_count", [
+    (MAX_CHUNK_TOKENS, 1),        # exactly at the limit: stays whole
+    (MAX_CHUNK_TOKENS + 1, 2),    # one token over: splits
 ])
-def test_split_table_word_limit_boundary(total_words, expected_piece_count):
+def test_split_table_token_limit_boundary(total_tokens, expected_piece_count):
     """
     Case 16 | _split_table
-    Input idea: one table with exactly MAX_CHUNK_WORDS words, one with one more.
+    Input idea: one table with exactly MAX_CHUNK_TOKENS tokens, one with one more.
+    (In this test the counter is the word counter from tests/conftest.py, so 1 word = 1 token.)
     Expected from the code: first stays whole, second splits (verified).
-    Hint: build the input and check its size with count_words, do not hard-code
-    375, so the test survives a change to MAX_CHUNK_WORDS.
+    Hint: build the input and check its size with the counter, do not hard-code
+    500, so the test survives a change to MAX_CHUNK_TOKENS.
     """
     # arrange
     header = "| A | B |\n|---|---|"
     base_table = header + "\n" + "\n".join("| r | x |" for _ in range(60))
-    words_missing = total_words - count_words(base_table)
-    filler_words = words_missing - 4    # the last row already has 4 words: |  |  x  |
-    table_text = base_table + "\n| " + " ".join(["f"] * filler_words) + " | x |"
-    # sanity check: the input has exactly the word count this case asks for
-    assert count_words(table_text) == total_words
+    tokens_missing = total_tokens - chunker.count_tokens(base_table)
+    filler_tokens = tokens_missing - 4    # the last row already has 4 tokens: |  |  x  |
+    table_text = base_table + "\n| " + " ".join(["f"] * filler_tokens) + " | x |"
+    # sanity check: the input has exactly the token count this case asks for
+    assert chunker.count_tokens(table_text) == total_tokens
     # act
     result = _split_table(table_text)
     # assert
@@ -303,18 +304,18 @@ def test_split_table_word_limit_boundary(total_words, expected_piece_count):
 def test_split_table_single_row_over_limit():
     """
     Case 17 | _split_table
-    Input idea: header + separator + ONE row of 400 words
-    Today (verified): 1 piece of 410 words (known limitation, a row is never cut).
+    Input idea: header + separator + ONE row that is over the limit (MAX_CHUNK_TOKENS + 25 tokens)
+    Today: 1 piece, over the limit (known limitation, a row is never cut).
     """
     # arrange
     header = "| A | B |\n|---|---|"
-    big_row = "| " + " ".join(["w"] * 400) + " | x |"
+    big_row = "| " + " ".join(["w"] * (MAX_CHUNK_TOKENS + 25)) + " | x |"
     table_text = header + "\n" + big_row
     # act
     result = _split_table(table_text)
     # assert: one piece, unchanged. A row is never cut, so the piece is over the limit
     assert result == [table_text]
-    assert count_words(result[0]) > MAX_CHUNK_WORDS
+    assert chunker.count_tokens(result[0]) > MAX_CHUNK_TOKENS
 
 def test_split_table_trailing_newline():
     """
@@ -348,7 +349,7 @@ def test_build_chunks_small_file(tmp_path, monkeypatch):
     Case 19 | build_chunks
     Input idea: write a short .md file into tmp_path with 2 page markers,
     2 headings and one small table, then call build_chunks on it.
-    Check: every chunk has keys heading, pages, text; pages match the markers.
+    Check: every chunk has the 7 metadata keys; pages match the markers; chunk_index counts 1, 2.
     """
     # arrange: silence the logger, so this test does not write into data/logs
     monkeypatch.setattr("app.ingest.chunker.write_log", lambda *args, **kwargs: None)
@@ -365,22 +366,31 @@ def test_build_chunks_small_file(tmp_path, monkeypatch):
     file_path.write_text(file_text, encoding="utf-8")
     # act
     chunks = build_chunks(file_path)
-    # assert: one chunk per section, and every chunk has exactly these 3 keys
+    # assert: one chunk per section, and every chunk has exactly these 7 keys
     assert len(chunks) == 2
     for chunk in chunks:
-        assert set(chunk.keys()) == {"heading", "pages", "text"}
-    # assert: heading, pages and text of each chunk. The small table stays whole.
-    assert chunks[0] == {"heading": "Leave policy", "pages": [1], "text": "Employees get 12 days."}
-    assert chunks[1] == {"heading": "Annual cycle", "pages": [2], "text": table}
+        assert set(chunk.keys()) == {"source_file", "policy_name", "section_heading", "page_start", "page_end", "chunk_index", "text"}
+    # assert: the metadata and text of each chunk. The small table stays whole.
+    # The first chunk is tiny, but the next chunk has another heading, so nothing is merged.
+    assert chunks[0] == {
+        "source_file": "small_policy.pdf", "policy_name": "small policy", "section_heading": "Leave policy",
+        "page_start": 1, "page_end": 1, "chunk_index": 1, "text": "Employees get 12 days.",
+    }
+    assert chunks[1] == {
+        "source_file": "small_policy.pdf", "policy_name": "small policy", "section_heading": "Annual cycle",
+        "page_start": 2, "page_end": 2, "chunk_index": 2, "text": table,
+    }
 
 
+@pytest.mark.real_tokenizer
 def test_build_chunks_real_policy_files(monkeypatch):
     """
     Case 20 | build_chunks   (integration)
     Input idea: loop over RAW_DOCS_DIR.glob("*_clean.md")
-    Check for each chunk: text not empty, pages not empty and no -1, no table
-    line that starts with | but does not end with |, words <= MAX_CHUNK_WORDS
-    (true today because non-table text is not split yet), and every ##/###
+    Check for each chunk: text not empty, metadata present (the source PDF exists, page_start <= page_end,
+    chunk_index counts 1, 2, 3 ...), no table
+    line that starts with | but does not end with |, tokens <= MAX_CHUNK_TOKENS
+    (measured with the REAL Voyage tokenizer; needs internet on the first run), and every ##/###
     heading in the file appears in at least one chunk.
     Verified on the 3 current files: all of these hold.
     """
@@ -396,14 +406,16 @@ def test_build_chunks_real_policy_files(monkeypatch):
         for number, chunk in enumerate(chunks, start=1):
             where = f"{file_path.name} chunk {number}"
             assert chunk["text"].strip(), f"{where}: empty text"
-            assert chunk["pages"], f"{where}: no pages"
-            assert -1 not in chunk["pages"], f"{where}: page -1 (text before the first page marker)"
-            assert count_words(chunk["text"]) <= MAX_CHUNK_WORDS, f"{where}: over the word limit"
+            assert chunk["source_file"], f"{where}: no source file"
+            assert (RAW_DOCS_DIR / chunk["source_file"]).exists(), f"{where}: {chunk['source_file']} not found"
+            assert 1 <= chunk["page_start"] <= chunk["page_end"], f"{where}: bad pages {chunk['page_start']}-{chunk['page_end']}"
+            assert chunk["chunk_index"] == number, f"{where}: chunk_index is {chunk['chunk_index']}"
+            assert chunker.count_tokens(chunk["text"]) <= MAX_CHUNK_TOKENS, f"{where}: over the token limit"
             for line in chunk["text"].splitlines():
                 if line.startswith("|"):
                     assert line.rstrip().endswith("|"), f"{where}: cut table row: {line}"
         # assert: every ## or ### heading in the file reached at least one chunk
-        chunk_headings = {chunk["heading"] for chunk in chunks}
+        chunk_headings = {chunk["section_heading"] for chunk in chunks}
         for line in file_path.read_text(encoding="utf-8").splitlines():
             if line.startswith("## ") or line.startswith("### "):
                 heading = line.lstrip("#").strip().replace("**", "")
