@@ -16,12 +16,15 @@ model = get_required_setting("EMBED_MODEL")
 VOYAGE_API_KEY = get_required_setting("VOYAGE_API_KEY")
 client = voyageai.Client()
 
+MAX_TOKENS_PER_BATCH = 4000
+# TODO: MIN_SECONDS_BETWEEN_REQUESTS (30) and MAX_RETRIES, when wait_between_requests / embed_with_retry are written
+
 
 def embed_query(text):
     """one question -> one vector (list of 1024 floats), input_type="query"."""
+    if text is None:
+        raise ValueError("embed_query needs a text, got None")
     try:
-        if text is None:
-                return []
         response = client.embed([text], model=model, input_type="query")
     except Exception as e:
         write_log("embeddings.log", "embed_query", str(e), logging.ERROR)
@@ -45,20 +48,22 @@ def make_batches(texts):
     """ split texts into batches of at most the token limit. Never cut a text, keep order."""
     if texts is None:
         return []
+    batches = []
     current_batch = []
     token_count = 0
     for text in texts:
-        # text_token_count = len(text.split())
         text_token_count = count_tokens(text)
-        if token_count + text_token_count > 4000:
-            yield current_batch
+        # Close the current batch only if it has something in it (a giant first text must not give an empty batch).
+        if current_batch and token_count + text_token_count > MAX_TOKENS_PER_BATCH:
+            batches.append(current_batch)
             current_batch = [text]
             token_count = text_token_count
         else:
             current_batch.append(text)
             token_count += text_token_count
     if current_batch:
-        yield current_batch
+        batches.append(current_batch)
+    return batches
 
 
 def wait_between_requests():
