@@ -7,7 +7,7 @@
 import logging
 import time
 
-import voyageai
+from voyageai.client import Client
 from voyageai.error import RateLimitError
 
 from app.config import get_required_setting
@@ -16,14 +16,16 @@ from app.logs.request_log import write_log
 
 model = get_required_setting("EMBED_MODEL")
 VOYAGE_API_KEY = get_required_setting("VOYAGE_API_KEY")
-client = voyageai.Client()
+client = Client()
 
 MAX_TOKENS_PER_BATCH = 4000
 MIN_SECONDS_BETWEEN_REQUESTS = 30
-MAX_RETRIES=4
+MAX_RETRIES = 4
 # MAX_RETRIES counts the retries after the first try, so there are up to MAX_RETRIES + 1 tries in total.
 # After a rate-limit error (429) the extra wait grows: this number times the retry number (30, 60, 90, 120 seconds).
 RETRY_BASE_WAIT_SECONDS = 30
+# Size of one vector from voyage-4-lite (the default size). Used to catch a wrong model or setting early.
+EMBEDDING_DIMENSIONS = 1024
 
 # time.monotonic() value of the last request sent to Voyage. None until the first request.
 _last_request_time = None
@@ -31,30 +33,53 @@ _last_request_time = None
 
 def embed_query(text):
     """one question -> one vector (list of 1024 floats), input_type="query"."""
-    if text is None:
-        raise ValueError("embed_query needs a text, got None")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("embed_query needs a non-empty text")
     try:
-        response = client.embed([text], model=model, input_type="query")
+        # embed_with_retry keeps the gap between requests and retries on a rate limit (429).
+        vectors = embed_with_retry([text], "query")
     except Exception as e:
         write_log("embeddings.log", "embed_query", str(e), logging.ERROR)
-        raise  # let the caller see the error (a 429 must reach the retry code)
-    # response.embeddings is a list with one vector per input text. We sent one text.
-    return response.embeddings[0]
+        raise  # let the caller see the error
+    # vectors has one vector per input text. We sent one text.
+    return vectors[0]
+
 
 def embed_documents(texts):
+    """one or more texts -> list of vectors in the SAME order, input_type="document".
+    Uses make_batches, wait_between_requests and embed_with_retry."""
+    if texts is None:
+        return []
+    # A single string would be split into single characters, so only a list or tuple is accepted.
+    if not isinstance(texts, (list, tuple)):
+        raise TypeError("embed_documents needs a list of texts")
+    # A blank text wastes a request, so check all texts before sending anything.
+    for text in texts:
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("embed_documents needs non-empty texts only")
     try:
-        """one or more texts -> list of vectors in the SAME order, input_type="document".
-        Uses make_batches, wait_between_requests and embed_with_retry."""
-        if texts is None:
-                return []
-        embed_document_vector = client.embed(texts, model=model, input_type="document")
-        return embed_document_vector.embeddings
+        all_vectors = []
+        for batch in make_batches(texts):
+            # One request per batch. The batches are in order, so the vectors stay in order too.
+            all_vectors.extend(embed_with_retry(batch, "document"))
+        # Chroma will match vectors to chunks by position, so the numbers must fit exactly.
+        if len(all_vectors) != len(texts):
+            raise RuntimeError(
+                f"Voyage returned {len(all_vectors)} vectors for {len(texts)} texts"
+            )
+        for vector in all_vectors:
+            if len(vector) != EMBEDDING_DIMENSIONS:
+                raise RuntimeError(
+                    f"Expected vectors of length {EMBEDDING_DIMENSIONS}, got {len(vector)}"
+                )
     except Exception as e:
         write_log("embeddings.log", "embed_documents", str(e), logging.ERROR)
-        return None
+        raise  # let the caller see the error
+    return all_vectors
+
 
 def make_batches(texts):
-    """ split texts into batches of at most the token limit. Never cut a text, keep order."""
+    """split texts into batches of at most the token limit. Never cut a text, keep order."""
     if texts is None:
         return []
     batches = []
@@ -100,18 +125,37 @@ def embed_with_retry(batch, input_type):
         wait_between_requests()
         try:
             response = client.embed(batch, model=model, input_type=input_type)
-            write_log("embeddings.log", "embed_with_retry", f"{len(batch)} texts, {response.total_tokens} tokens", logging.INFO)
+            write_log(
+                "embeddings.log",
+                "embed_with_retry",
+                f"{len(batch)} texts, {response.total_tokens} tokens",
+                logging.INFO,
+            )
             return response.embeddings
         except RateLimitError as error:
             if retry_number == MAX_RETRIES:
                 # No retries left: log it and let the caller see the error.
-                write_log("embeddings.log", "embed_with_retry", f"Rate limit, giving up after {retry_number + 1} tries: {error}", logging.ERROR)
+                write_log(
+                    "embeddings.log",
+                    "embed_with_retry",
+                    f"Rate limit, giving up after {retry_number + 1} tries: {error}",
+                    logging.ERROR,
+                )
                 raise
             extra_wait_seconds = RETRY_BASE_WAIT_SECONDS * (retry_number + 1)
-            write_log("embeddings.log", "embed_with_retry", f"Rate limit, waiting {extra_wait_seconds} s before retry {retry_number + 1}: {error}", logging.WARNING)
+            write_log(
+                "embeddings.log",
+                "embed_with_retry",
+                f"Rate limit, waiting {extra_wait_seconds} s before retry {retry_number + 1}: {error}",
+                logging.WARNING,
+            )
             time.sleep(extra_wait_seconds)
+    # Not reached in practice: the last try either returns or raises.
+    # This line tells the type checker (and the reader) that the function never returns None.
+    raise RuntimeError("embed_with_retry ended without a result")
 
 
 if __name__ == "__main__":
     # embed_query("hi")
-    embed_documents(["hi", "hello"])
+    vectors = embed_documents(["hi", "hello"])
+    print(len(vectors), len(vectors[0]))
