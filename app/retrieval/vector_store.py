@@ -67,10 +67,43 @@ def replace_source(source_file, chunks, vectors):
 
 
 def search(query_vector, k=5):
-    """return the k nearest chunks with their metadata and similarity (1 - distance, D10)."""
-    pass
+    """Returns the k chunks closest to query_vector, nearest first. It calls no Voyage API:
+    the vector comes from embed_query. Each hit is a dict with
+    chunk_id, text (the plain chunk text), metadata (the 6 keys of D5),
+    distance (Chroma's number, smaller is closer) and similarity = 1 - distance (D10, higher is better).
+    Returns [] when the collection is empty."""
+    if not query_vector:
+        raise ValueError("search: query_vector is empty")
+    if not isinstance(k, int) or k < 1:
+        raise ValueError(f"search: k must be a whole number of at least 1, got {k!r}")
 
+    collection = get_collection()
+    result = collection.query(query_embeddings=[query_vector], n_results=k)
+
+    # Chroma answers with one inner list per query vector. We sent one vector, so we read position [0].
+    hits = []
+    documents = result["documents"]
+    metadatas = result["metadatas"]
+    distances = result["distances"]
+    if documents is None or metadatas is None or distances is None:
+        raise RuntimeError("search: Chroma did not return documents, metadatas and distances")
+
+    for chunk_id, text, metadata, distance in zip(
+        result["ids"][0],
+        documents[0],
+        metadatas[0],
+        distances[0],
+    ):
+        hits.append({
+            "chunk_id": chunk_id,
+            "text": text,
+            "metadata": metadata,
+            "distance": distance,
+            "similarity": 1 - distance,
+        })
+    return hits
 
 
 if __name__ == "__main__":
-    get_collection()
+    # get_collection()
+    print(search([1.0, 0.0, 0.0], k=2))
