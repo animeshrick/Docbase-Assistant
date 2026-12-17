@@ -1,6 +1,58 @@
 # Week 2 plan: embeddings and vector search
 
-Status (10 Dec 2026): planning only. No Week 2 source code exists. The owner confirmed the Voyage limits from the dashboard and said to follow the recommended choices. `app/retrieval/embeddings.py` and `app/retrieval/vector_store.py` are still one-line TODO stubs and stay that way until the owner says `CODE` (see `docs/working-rules.md`).
+Status (17 Dec 2026): Steps 1 to 5 are done and round 1 of the smoke check (Step 6) has been run. `embeddings.py`, `vector_store.py`, `build_index.py` and `search_cli.py` exist and were run on real data. The index holds 30 vectors. The CLI found the right chunk at rank 1 for 9 of 10 test questions (see the Progress section). Still open: the owner's own 6 smoke questions (the Week 5 baseline) and most of the tests. Source changes still need `CODE` (see `docs/working-rules.md`).
+
+## Progress (updated 17 Dec 2026)
+
+Steps (the full list is under "Steps" further down):
+- [x] 1. Voyage dashboard checked (10 Dec).
+- [x] 2. `embeddings.py`: `embed_documents` and `embed_query`, batches of at most 4,000 tokens, 30 seconds between requests, retry on 429 (constants read in the file on 16 Dec).
+- [x] 3. `vector_store.py`: `get_collection`, `replace_source` and `search`. `search` returns text, metadata, distance and similarity (1 - distance).
+- [x] 4. `build_index.py`: first real run on 16 Dec (3 Voyage requests about 30 seconds apart). Collection `docbase` has 30 rows (10, 11 and 9 per source file), dimension 1024, `embed_model` = `voyage-4-lite`. This was read from a copy of `chroma.sqlite3`, not from the terminal output. Second run on 17 Dec: 30 chunks stored again (10, 11 and 9), the script printed 30 rows in Chroma, and the log shows the same 3 requests with no 429 retries. The real Voyage token count for the 30 chunks is 3,761 (1,396 + 1,203 + 1,162), the same on both runs. `build_index` prints 3,582 as "total tokens", which is the local count of the chunk text only (no heading text and no Voyage prefix), so the two numbers measure different things.
+- [x] 5. `search_cli.py`: final version written on 16 Dec (with `CODE`). It checks the question and `--k` before any Voyage request, prints 4 lines per hit and handles an empty index. The owner ran it on real data for 10 questions.
+- [ ] 6. Smoke check: round 1 is done (10 tutor questions plus the 2 extra questions, below). Not finished: the owner's own 6 questions, with file and page checked in the PDFs, are not written yet.
+
+Checks before moving on:
+- [x] Vector length is 1024 (collection dimension read from the Chroma file).
+- [x] `embed_query` uses `"query"` and `embed_documents` is documented as `"document"` (read in `embeddings.py`, not tested).
+- [x] Count is 30 after the first run.
+- [x] Count is still 30 after a second `build_index` run (17 Dec). With stable ids a plain `add` would also keep 30, so this shows there are no duplicates but does not prove that old rows are removed. The planned test (re-index one file after dropping a chunk) is not written.
+- [ ] Nothing prints or logs the API key (not checked).
+
+### Smoke check, round 1 (16 Dec 2026)
+The 10 questions were suggested by the tutor, not written by the owner. The right chunk was found by reading the section text in the `_clean.md` files (not the PDF pages). The CLI shows only 200 characters, so the stored chunk text was not read directly. k = 5.
+
+| # | Question | Right chunk | Rank | Top similarity | Gap to rank 2 |
+|---|----------|-------------|------|----------------|---------------|
+| 1 | How many casual leave days do I get in a year? | Leave "2. Leave year and eligibility" (also ranks 2 and 3) | 1 | 0.637 | 0.024 |
+| 2 | What is the notice period after confirmation? | Exit "POLICY AT A GLANCE" | 1 | 0.500 | 0.089 |
+| 3 | Which rating gets a 12% to 15% increment range? | Performance "5. Annual increment guidelines" | 1 | 0.527 | 0.208 |
+| 4 | Can I use my leftover leave next year? | Leave "6. Carry-forward, cash payment and separation" | 1 | 0.578 | 0.052 |
+| 5 | What can I do if I disagree with my review? | Performance "6. Governance and appeals" | 1 | 0.375 | 0.114 |
+| 6 | What is the most days one leave request can cover? | Leave "4. Request and approval" | 1 | 0.612 | 0.059 |
+| 7 | Who approves my leave request? | Leave "4. Request and approval" | 1 | 0.576 | 0.032 |
+| 8 | What happens to my unused leave when I resign? | Leave "6. Carry-forward..." found; Exit "4. Full-and-final calculation" not in top 5 | 1 (leave side only) | 0.559 | 0.129 |
+| 9 | maternity | Leave "3. Leave types and limits" (maternity paragraph) | 1 | 0.418 | 0.039 |
+| 10 | how mny casul leaves per yr | Leave "2. Leave year and eligibility" | 1 | 0.360 | 0.028 |
+
+Result: the right chunk is at rank 1 for 9 of 10 questions. Question 8 needs two files, and only the leave side was found. The Exit chunk "4. Full-and-final calculation" has the row "Accrued encashable leave" (checked in the file). A possible reason is the different wording ("unused" vs "accrued encashable") and a table chunk with seven rows. This is a guess and was not tested.
+
+Follow-up on question 8 (17 Dec): with `--k 10` the Exit chunk "4. Full-and-final calculation" is at rank 8 (similarity 0.379). Ranks 2 to 10 all sit between 0.430 and 0.371, so for this question many chunks score almost the same. Ranks 7, 9 and 10 are chunks that do not answer it ("6. Controls and data security", "5. Administrative timeline and accountability", Leave "7. Roles, controls and exceptions") and score within 0.008 of the right one. So neither a larger k nor a score cutoff separates the right chunk from them cleanly. Reading, not tested: the question mixes two topics (leave and resigning), and chunks about either topic score about the same.
+
+Notes:
+- Do not use a fixed score cutoff. Right rank-1 answers scored from 0.360 to 0.637, so a cutoff of 0.5 would have rejected questions 5, 9 and 10. The typo question (10) gave the same top 3 as question 1, with every score lower by about 0.28 to 0.30. Rank and gap say more than the raw score.
+- Out-of-scope question (17 Dec, `--k 10`): "What is the office dress code?" is not in the documents (no match for dress, attire, uniform, clothing or appearance in the three `_clean.md` files). The top similarity is 0.350, then 0.309 down to 0.287 at rank 10, and none of the 10 chunks is about dress. The top score is only 0.010 below the weakest right rank-1 answer (question 10, 0.360) and 0.025 below question 5 (0.375). So a score cutoff cannot tell "not in the documents" from a weak right answer, and the gap to rank 2 (0.041) does not separate them either. In Week 3 the model has to decide, using the prompt "answer only from the context, otherwise say not found". This is one data point. Reading, not tested: a question that is on topic for HR, like this one, probably scores higher than a totally unrelated question.
+- Table question (17 Dec, `--k 5`): "How is performance scored, and what are the weights?" returned the weights chunk of "4. Performance scoring" (pages 1 to 2) at rank 1 (0.571) and the rating-definitions chunk of the same section at rank 2 (0.443). The gap to rank 3 is 0.140. In the file the table header is on page 1 and the rows (60%, 20%, 20%) are after the page break, and the chunk joined them (the preview shows the header and the 60% row). The 200-character preview does not show the other two rows. This is one table, so the F hand check of the 10 merged-cell tables is still open.
+- The title and version-table chunk is in the top 5 for 6 of 10 questions (3, 4, 7, 8, 9, 10) and never holds an answer. A later fix could be in the chunker or a larger k. Not decided.
+- The Performance "at a glance" chunk (questions 3 and 5) is stored under the document title and has a raw `####` in its text. The cause was not checked.
+- Rate limit: the embeddings log shows no 429 retries during the 10 questions (last 25 lines read).
+- Same question run twice (k = 5 on 16 Dec, k = 10 on 17 Dec): ranks 1 to 3 had identical scores, and the scores at ranks 4 and 5 differed by 0.001 (0.403 and 0.401 became 0.404 and 0.402). The order did not change. The cause was not checked.
+
+Open from round 1:
+- [x] Run question 8 with `--k 10` and write down the rank of the Exit "4. Full-and-final calculation" chunk (or "not in top 10"). Result (17 Dec): rank 8, similarity 0.379.
+- [x] Run "What is the office dress code?" (not in the documents) and record only the top similarity. Result (17 Dec): 0.350.
+- [x] Run "How is performance scored, and what are the weights?" (table question). Result (17 Dec): rank 1, similarity 0.571.
+- [x] Run `build_index` a second time and confirm the count stays 30. Result (17 Dec): 30.
 
 ## Goal
 Turn the 30 chunks into vectors, store them in ChromaDB, and search them from the command line.
@@ -84,6 +136,8 @@ Our data (measured by running `build_chunks` on the three `_clean.md` files in m
 6. Smoke check with real questions (see below).
 
 ## Tests (no network, no API key)
+Status (16 Dec 2026): only `tests/test_batching.py` exists (2 tests, read but not run). Its name says batching, but it does not test batching. Its first test, `test_embeddings`, calls `embed_query` with no skip marker, so a normal `pytest` run spends a real Voyage request (one of the 3 per minute). The second test is marked network-only, as planned. The other tests below are not written yet.
+
 - Fake embedder (returns fixed small vectors) and a Chroma folder in `tmp_path`.
 - Index twice: the count stays 30, not 60.
 - Re-index one file after dropping a chunk: the old id is gone.
@@ -98,6 +152,7 @@ Our data (measured by running `build_chunks` on the three `_clean.md` files in m
 - Write 6 real questions, 2 per policy, and for each the file and page where the answer sits. Use the PDFs, not memory.
 - Run the search. A question passes if the right chunk is in the top 5. Record the result.
 - These 6 become the first rows of `eval/data/questions.csv` for Week 5, and the hit rate is the baseline before BM25.
+- Status (16 Dec 2026): round 1 used 10 questions suggested by the tutor (see Progress). The owner's own 6 questions, with file and page checked in the PDFs, are not written yet. Nothing was copied to `eval/data/questions.csv` by the assistant (the file was not checked).
 
 ## Checks before moving on
 - Collection count is 30 after the first run and still 30 after the second.
@@ -112,7 +167,7 @@ Our data (measured by running `build_chunks` on the three `_clean.md` files in m
 - `app/retrieval/embeddings.py` has a stale TODO comment that says sentence-transformers. The project uses Voyage by API. Fix the comment when coding.
 - Probably unused packages in `requirements.txt`: `sentence-transformers`, `torch`, `transformers`, `scikit-learn`. No project file imports them (checked with a search of `app`, `eval`, `ui`, `tests`; only `voyageai` is imported so far). Removing them would shrink the Week 6 Docker image a lot, but it needs the owner's approval first.
 - `requirements.txt` is saved as UTF-16 with a byte-order mark. I tested pip: it reads such a file correctly. Git and some editors may still treat it as binary, so UTF-8 is the safer format. Optional change, needs approval.
-- `docs/week-plan.md` still says 3 RPM and 10K TPM. Left as it is until the dashboard check.
+- `docs/week-plan.md` says 3 RPM and 10K TPM, which matches the dashboard (checked 10 Dec). No change needed.
 
 ## Interview topics this week covers
 - What an embedding is, and how cosine, dot product and L2 differ.

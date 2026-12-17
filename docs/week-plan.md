@@ -3,6 +3,8 @@
 Rule: you write the core code yourself. Use Claude for review, explanations and debugging only. No code is written until you say "CODE" (see `working-rules.md`).
 
 ## Week 1: Ingest and chunk
+Status (10 Dec 2026, from `plans/week2-embeddings-plan.md`): the chunker works (30 chunks from the 3 sample files) and the tests passed. Open: E (legacy deletions, `CODE E`), F (hand check of the 10 merged-cell tables), and the XPASS decision in `plans/week1-chunking-plan.md` section G (needs `CODE`).
+
 - Set up venv, install requirements, make a sample folder of 3 PDFs (policies, a manual, a brochure).
 - Write `loader.py` to extract text per page.
 - Write `chunker.py` with chunk size around 500 tokens and 50 token overlap, keeping file name and page number.
@@ -13,6 +15,8 @@ Rule: you write the core code yourself. Use Claude for review, explanations and 
 - NOTE: LlamaParse handles all tables, and pdfplumber is used only for plain text if at all
 
 ## Week 2: Embeddings and vector search
+Status (16 Dec 2026): Steps 1 to 5 done. Smoke check round 1 run: the right chunk was at rank 1 for 9 of 10 questions. Open items are in `plans/week2-embeddings-plan.md`.
+
 - Embed all chunks with Voyage AI (model set in `EMBED_MODEL`, default `voyage-4-lite`). Check the current free-token balance first, and embed in batches to stay under the free-tier limits (3 RPM, 10K TPM without a payment method).
 - Store them in ChromaDB under `data/chroma`.
 - Write a search function that returns the top 5 chunks for a question.
