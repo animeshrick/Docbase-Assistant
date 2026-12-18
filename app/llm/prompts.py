@@ -4,7 +4,7 @@ def get_system_prompt():
     system_prompt = '''You answer questions about company HR policies.
                         Use only the CONTEXT. Do not use outside knowledge.
                         If the CONTEXT does not contain the answer, reply exactly: NOT_FOUND
-                        Otherwise give a short answer, then a last line: USED: <chunk numbers>
+                        Otherwise give a short answer. Then add a blank line and, on its own last line, only the chunk numbers you used, separated by commas, no brackets. If you used chunks 2 and 4, write exactly: USED: 2,4
                     '''
     return system_prompt
 

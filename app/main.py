@@ -1,12 +1,12 @@
+import logging
+import re
+import time
+
 from fastapi import FastAPI, UploadFile, HTTPException
 
 from app.helper import get_ai_response
-from app.llm.client import ask_groq
-from app.llm.prompts import build_user_prompt, get_system_prompt
 from app.logs.request_log import write_log
-from app.model import AskRequest, AskResponse
-from app.retrieval.embeddings import embed_query
-from app.retrieval.vector_store import search
+from app.model import AskRequest, AskResponse, SourceItem
 
 
 app = FastAPI(title="Docbase Assistant")
@@ -22,27 +22,65 @@ def ask(request: AskRequest):
 
     question = request.question
     k = request.top_k
+    start_time = time.monotonic()
+    # !r shows the question inside quotes, so a line break in it cannot break the log line
+    write_log("ai_ask.log", "question received", f"top_k={k}, question={question!r}")
 
     # real version: embed_query -> search -> build prompt -> call Groq
-    answer_text = get_ai_response(question, k)
+    try:
+        answer_text, hits = get_ai_response(question, k)
+    except ValueError as error:
+        # no hits, Groq rate limit, Groq timeout, and so on: send a clear message, not a bare 500
+        write_log("ai_ask.log", "get_ai_response failed", str(error), logging.ERROR)
+        raise HTTPException(status_code=503, detail=str(error))
 
+    # The reply should end with "USED: 1,2", on its own line or at the end of the sentence.
+    # Cut that part off the answer and read the chunk numbers from it.
     used_numbers = []
-    if answer_text:
-        reply_text = answer_text.strip()
-        last_line = reply_text.splitlines()[-1]
-        print(last_line)
-        if last_line.upper().startswith("USED:"):
-            for part in last_line.split(":", 1)[1].split(","):
-                if part.strip().isdigit():       # ignores anything that is not a number
-                    used_numbers.append(int(part.strip()))
+    match = re.search(r"^(.*)\bUSED:(.*)$", answer_text, re.IGNORECASE | re.DOTALL)
+    if match:
+        clean_answer = match.group(1).strip()    # everything before USED:
+        numbers_text = match.group(2)            # everything after USED:
+        # \d+ = a group of digits, so "1,2", "1, 2" and "[1] [2]" all give 1 and 2
+        for digits in re.findall(r"\d+", numbers_text):
+            number = int(digits)
+            if number not in used_numbers:   # the model may repeat a number
+                used_numbers.append(number)
+    else:
+        clean_answer = answer_text.strip()
+
+    # chunk number n in the prompt is hits[n - 1]; the file and pages come from its metadata
+    source_items = []
+    for number in used_numbers:
+        if 1 <= number <= len(hits):         # ignore numbers the model made up
+            hit = hits[number - 1]
+            metadata = hit["metadata"]
+            source_items.append(SourceItem(
+                source_file=metadata["source_file"],
+                page_start=metadata["page_start"],
+                page_end=metadata["page_end"],
+                similarity=hit["similarity"],
+            ))
+        else:
+            write_log("ai_ask.log", "Model used a chunk number that does not exist",
+                      f"number={number}, hits={len(hits)}", logging.WARNING)
+
+    if clean_answer.upper().startswith("NOT_FOUND"):
+        write_log("ai_ask.log", "Model said NOT_FOUND", f"question={question!r}")
+    elif not source_items:
+        write_log("ai_ask.log", "Answer has no sources (USED line missing or unreadable)",
+                  f"reply={answer_text!r}", logging.WARNING)
 
     write_log("ai_ask.log", "ai_response: ", [answer_text, used_numbers])
-    return AskResponse(answer= answer_text, sources=used_numbers)
+    seconds = time.monotonic() - start_time
+    write_log("ai_ask.log", "ask finished", f"{seconds:.1f} seconds, {len(source_items)} sources")
+    return AskResponse(answer=clean_answer, sources=source_items)
 
 @app.post("/upload")
 def upload(file: UploadFile):
     # if not file.filename.lower().endswith(".pdf"):
     if file.filename is None or not file.filename.lower().endswith(".pdf"):
+        write_log("upload.log", "Rejected upload", f"filename={file.filename!r}", logging.WARNING)
         raise HTTPException(status_code=400, detail="only PDF files are accepted")
     # real version: save, extract text, chunk, embed, replace_source
     return {"file": file.filename, "chunks": 0}

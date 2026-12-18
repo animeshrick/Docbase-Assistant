@@ -23,6 +23,8 @@ Status (16 Dec 2026): Steps 1 to 5 done. Smoke check round 1 run: the right chun
 - Deliverable: a command-line search that prints top chunks with scores.
 
 ## Week 3: Answers with citations
+Status (18 Dec 2026): `/ask` works end to end on real data (answer, sources from the chunk metadata, `NOT_FOUND` for out-of-scope questions). `/upload` is still a placeholder. Open items are in `plans/week3-answers-plan.md`.
+
 - Create the Groq account and key (free).
 - Write the prompt so the model answers only from the context and says "not found" otherwise.
 - Build `/upload` and `/ask` in FastAPI.
