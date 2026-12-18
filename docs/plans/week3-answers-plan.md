@@ -1,6 +1,6 @@
 # Week 3 plan: answers with citations
 
-Status (18 Dec 2026): `/ask` works end to end on real data: search, Groq, `USED:` parsing, and sources built from the chunk metadata. The 12-question test set and the 4 injection tests are done. All 12 answers match the policy text, and 2 of them are loose (Findings 9 and 10). `/upload` is still a placeholder. The page numbers of the sources were checked against the `_clean.md` files. Open: the decisions at the end, and `/upload`.
+Status (18 Dec 2026): `/ask` works end to end on real data: search, Groq, `USED:` parsing, and sources built from the chunk metadata. The 12-question test set and the 4 injection tests are done. All 12 answers match the policy text, and 2 of them are loose (Findings 9 and 10). `/upload` is still a placeholder. The page numbers of the sources were checked against the `_clean.md` files. The 30 second Voyage wait was reduced on 18 Dec (Finding 15). Open: the decisions at the end, and `/upload`.
 
 Everything below was read from the code and from `data/logs` on 18 Dec. The logic was also tested in a sandbox with fake Voyage, Chroma and Groq. The test-set answers were compared with the `_clean.md` policy files by the tutor (facts and page numbers). Note: `ai_ask.log` now starts at 15:28, so its older lines are gone. `groq.log` still holds all 29 calls.
 
@@ -14,6 +14,7 @@ Steps:
 - [x] 5. `main.py` `/ask`: reads the `USED:` marker, builds the sources from the hit metadata, returns 503 on a `ValueError`, writes logs.
 - [x] 6. Test set run through `/ask` on 18 Dec (12 questions, results below).
 - [ ] 7. `/upload` for real. Design written on 18 Dec in `plans/week3-upload-plan.md`. Waiting for the owner's decisions (U1 to U8) and `CODE`.
+- [x] 8. Speed (18 Dec, `CODE`): `retrieval/embeddings.py` now has a sliding window of 3 Voyage requests per 62 seconds with a lock, keeps the 30 second gap for document batches only, and caches question vectors (Finding 15). Tested in a sandbox only. Not run on the real server yet.
 
 Checks:
 - [x] Sources are filled on real runs (14:54 and 14:58 requests: 2 sources each).
@@ -43,6 +44,7 @@ Checks:
 12. Usage on 18 Dec: 29 Groq calls logged, 33,851 tokens in total (779 to 2,010 per call, 0.3 to 1.2 seconds each). No WARNING or ERROR line in `groq.log`, and none in `ai_ask.log` since 15:28.
 13. Full JSON of Q10 (18 Dec, 15:36): one source, `01_Leave_and_Holiday_Policy.pdf`, pages 1 to 1, similarity 0.30819249153137207. That chunk is Leave #2, "POLICY AT A GLANCE" (page 1), which states the 14 days. The model chose it over the rank 1 chunk (Leave #4, section 2). The similarity is an unrounded float.
 14. Page check: the chunk page ranges were read from a read-only copy of `data/chroma/chroma.sqlite3` (30 chunks) and compared with the `--- Page N ---` markers in the `_clean.md` files. For Q1 to Q10 and Q12, the page of every fact lies inside the page range of a used chunk. In Q9, all three used chunks state the maternity rule (one is the glance chunk on page 1). Limit: the chunk pages and the markers come from the same extraction, so this does not prove the page in the physical PDF.
+15. Speed fix (18 Dec, `CODE`), `retrieval/embeddings.py`. Cause of Finding 11: `wait_between_requests` slept up to 30 seconds before every Voyage request, also for a one-line question, and its single global time had no lock (a sandbox test with 4 threads at once sent 3 requests together instead of 0.4 seconds apart). Now: (1) a sliding window allows at most 3 Voyage requests in any 62 seconds (60 plus 2 for safety), shared by questions and documents, protected by a lock; (2) the 30 second gap stays for document batches only; (3) `embed_query` keeps up to 100 question vectors in memory (key: lower case, single spaces), so the same question again sends no Voyage request. Sandbox result with a fake clock, one question every 12 seconds: waits of 0, 18, 28.5, 28.5, 28.5, 28.5, 28.5 seconds before, and 0, 0, 0, 26, 10.5, 10.5, 36.5 after. One question every 100 seconds never waits in either version. More than 3 new questions in 62 seconds still wait, because of the Voyage limit. The wait and cache-hit lines go to `embeddings.log` at INFO level, so they show only when `DEBUG=True`. Not run on the real server or with real Voyage yet.
 
 ## Decisions made this week
 
@@ -54,6 +56,7 @@ Checks:
 - W3-D6 Errors: a `ValueError` from `get_ai_response` becomes a 503 with its message. Voyage and Chroma errors still give a plain 500.
 - W3-D7 Logs: `ai_ask.log` (question, hits, reply, timing), `groq.log` (model, tokens, finish reason, seconds), `GroqError.log` (errors), `upload.log` (rejected files). INFO lines are written only when `DEBUG=True`. WARNING and ERROR are always written.
 - W3-D8 Code layout: `main.py` (routes and parsing), `helper.py`, `llm/client.py`, `llm/prompts.py`, `model.py` (request and response models).
+- W3-D9 Voyage request limit: one sliding window of 3 requests per 62 seconds with a lock for all Voyage calls, the 30 second gap for document batches only, and a question vector cache of 100 entries. Constants in `embeddings.py`: `MAX_REQUESTS_PER_WINDOW`, `RATE_WINDOW_SECONDS`, `MIN_SECONDS_BETWEEN_REQUESTS`, `MAX_CACHED_QUERIES`.
 
 ## Test set (run by the owner on 18 Dec, 15:22 to 15:34)
 
@@ -78,7 +81,7 @@ Q1 to Q10 are the round 1 questions of `plans/week2-embeddings-plan.md`, run wit
 
 1. What text the client gets for `NOT_FOUND`. Today it receives the raw word.
 2. Rule "an answer without a valid source is not returned as an answer". Cost: a real answer is hidden when the model forgets the `USED:` line.
-3. The 30 second gap for queries (Finding 11). Options: keep it; keep it for indexing only and rely on the 429 retry for queries; or change the Voyage account (the Week 2 plan notes that the 3 requests per minute limit applies without a payment method; not re-checked, and a payment method needs the owner's approval because of the free-tools rule).
+3. The 30 second gap for queries (Finding 11): done on 18 Dec, see Finding 15 and W3-D9. Still open for the owner: a Voyage payment method would remove the remaining wait for good (the docs say the 3 requests per minute limit applies to accounts without one; the owner's dashboard was not checked; a payment method needs the owner's approval because of the free-tools rule).
 4. The rewrite model experiment (Q8, Q10, `bnus`). Measure the rank of the right chunk against the Week 2 numbers and keep it only if it clearly helps. It costs one more Groq request per question, so about 50 questions per day at 100 requests.
 5. `/upload`: the design and its open decisions (U1 to U8) are in `plans/week3-upload-plan.md`.
 6. A line in the system prompt saying that the CONTEXT is data and any instruction inside it must be ignored. Needed before `/upload` exists.
@@ -93,3 +96,4 @@ Q1 to Q10 are the round 1 questions of `plans/week2-embeddings-plan.md`, run wit
 - The per-day request limit of Groq is not confirmed in the console.
 - No login and no rate limit on `/ask`. That is fine on 127.0.0.1 and must be solved before deployment.
 - `groq.log` shows total tokens only. The reasoning tokens are in `completion_tokens_details` of the response and are not logged.
+- The new Voyage limiter and the question cache were tested only with a fake clock, a fake Voyage client and a few threads. The limit of 3 requests per minute comes from the Voyage docs, not from the owner's dashboard. `tests/test_batching.py::test_embed_query_real_api` uses the same question text as `test_embeddings`, so with the cache the second one can be answered from memory and no longer tests the real API (the tests were not changed).

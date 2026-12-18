@@ -5,7 +5,9 @@
 
 
 import logging
+import threading
 import time
+from collections import deque
 
 from voyageai.client import Client
 from voyageai.error import RateLimitError
@@ -19,7 +21,13 @@ VOYAGE_API_KEY = get_required_setting("VOYAGE_API_KEY")
 client = Client()
 
 MAX_TOKENS_PER_BATCH = 4000
+# Gap between two requests, used for DOCUMENT batches only. They are big (up to 4000 tokens) and the free
+# plan also limits tokens per minute. A question is tiny, so it only follows the requests-per-minute rule below.
 MIN_SECONDS_BETWEEN_REQUESTS = 30
+# Free Voyage plan: 3 requests per minute. We send at most MAX_REQUESTS_PER_WINDOW requests in any
+# RATE_WINDOW_SECONDS. 62 is 60 plus 2 seconds of safety for network timing.
+MAX_REQUESTS_PER_WINDOW = 3
+RATE_WINDOW_SECONDS = 62
 MAX_RETRIES = 4
 # MAX_RETRIES counts the retries after the first try, so there are up to MAX_RETRIES + 1 tries in total.
 # After a rate-limit error (429) the extra wait grows: this number times the retry number (30, 60, 90, 120 seconds).
@@ -27,22 +35,48 @@ RETRY_BASE_WAIT_SECONDS = 30
 # Size of one vector from voyage-4-lite (the default size). Used to catch a wrong model or setting early.
 EMBEDDING_DIMENSIONS = 1024
 
-# time.monotonic() value of the last request sent to Voyage. None until the first request.
-_last_request_time = None
+# time.monotonic() values of the most recent requests sent to Voyage, oldest first.
+# The lock makes "check, wait, record" one step, so requests from different threads cannot send together.
+_recent_request_times = deque()
+_rate_limit_lock = threading.Lock()
+
+# Small in-memory cache for questions: the same question again needs no new Voyage request.
+# Key: the question in lower case with single spaces. Value: its vector. It is lost when the server restarts.
+MAX_CACHED_QUERIES = 100
+_query_vector_cache = {}
+_query_cache_lock = threading.Lock()
 
 
 def embed_query(text):
-    """one question -> one vector (list of 1024 floats), input_type="query"."""
+    """one question -> one vector (list of 1024 floats), input_type="query".
+    The same question again (ignoring case and extra spaces) is answered from a small cache."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError("embed_query needs a non-empty text")
+
+    cache_key = " ".join(text.lower().split())
+    with _query_cache_lock:
+        cached_vector = _query_vector_cache.get(cache_key)
+    if cached_vector is not None:
+        write_log("embeddings.log", "embed_query", "vector taken from the cache, no Voyage request", logging.INFO)
+        return list(cached_vector)  # a copy, so the caller cannot change the cached one
+
     try:
-        # embed_with_retry keeps the gap between requests and retries on a rate limit (429).
+        # embed_with_retry keeps the request limit and retries on a rate limit (429).
         vectors = embed_with_retry([text], "query")
     except Exception as e:
         write_log("embeddings.log", "embed_query", str(e), logging.ERROR)
         raise  # let the caller see the error
     # vectors has one vector per input text. We sent one text.
-    return vectors[0]
+    query_vector = vectors[0]
+
+    # Keep the vector for next time. An empty vector is never cached.
+    if query_vector:
+        with _query_cache_lock:
+            if cache_key not in _query_vector_cache and len(_query_vector_cache) >= MAX_CACHED_QUERIES:
+                # a dict keeps the order of insertion, so the first key is the oldest entry
+                del _query_vector_cache[next(iter(_query_vector_cache))]
+            _query_vector_cache[cache_key] = list(query_vector)
+    return query_vector
 
 
 def embed_documents(texts):
@@ -100,16 +134,32 @@ def make_batches(texts):
     return batches
 
 
-def wait_between_requests():
-    """Sleep so two requests are at least MIN_SECONDS_BETWEEN_REQUESTS apart.
+def wait_between_requests(min_gap_seconds=0):
+    """Sleep until it is safe to send one more Voyage request, then record the send time.
+    Two rules, and both must hold:
+    1. At most MAX_REQUESTS_PER_WINDOW requests in any RATE_WINDOW_SECONDS (the requests-per-minute limit).
+    2. At least min_gap_seconds after the previous request (0 for questions, MIN_SECONDS_BETWEEN_REQUESTS for documents).
     The first request does not wait. Call it right before every Voyage request."""
-    global _last_request_time
-    if _last_request_time is not None:
-        elapsed = time.monotonic() - _last_request_time
-        remaining = MIN_SECONDS_BETWEEN_REQUESTS - elapsed
-        if remaining > 0:
-            time.sleep(remaining)
-    _last_request_time = time.monotonic()
+    # The lock is held while sleeping on purpose: other threads must wait their turn too,
+    # otherwise they could all wake up and send at the same moment.
+    with _rate_limit_lock:
+        now = time.monotonic()
+        # forget the requests that are already older than the window
+        while _recent_request_times and now - _recent_request_times[0] >= RATE_WINDOW_SECONDS:
+            _recent_request_times.popleft()
+
+        wait_seconds = 0
+        if len(_recent_request_times) >= MAX_REQUESTS_PER_WINDOW:
+            # The window is full. This is the request that must leave the window before we may send.
+            request_to_wait_for = _recent_request_times[len(_recent_request_times) - MAX_REQUESTS_PER_WINDOW]
+            wait_seconds = RATE_WINDOW_SECONDS - (now - request_to_wait_for)
+        if min_gap_seconds > 0 and _recent_request_times:
+            wait_seconds = max(wait_seconds, min_gap_seconds - (now - _recent_request_times[-1]))
+
+        if wait_seconds > 0:
+            write_log("embeddings.log", "wait_between_requests", f"waiting {wait_seconds:.1f} s", logging.INFO)
+            time.sleep(wait_seconds)
+        _recent_request_times.append(time.monotonic())
 
 
 def embed_with_retry(batch, input_type):
@@ -121,8 +171,9 @@ def embed_with_retry(batch, input_type):
 
     # retry_number 0 is the first try, 1 is the first retry, and so on.
     for retry_number in range(MAX_RETRIES + 1):
-        # Keep the gap between requests. This applies to retries too.
-        wait_between_requests()
+        # Keep the request limit (and the gap for documents). This applies to retries too.
+        min_gap_seconds = MIN_SECONDS_BETWEEN_REQUESTS if input_type == "document" else 0
+        wait_between_requests(min_gap_seconds)
         try:
             response = client.embed(batch, model=model, input_type=input_type)
             write_log(
