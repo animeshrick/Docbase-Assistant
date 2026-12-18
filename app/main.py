@@ -7,9 +7,16 @@ from fastapi import FastAPI, UploadFile, HTTPException, Header, Depends
 
 from app.config import get_required_setting
 from app.helper import get_ai_response
+from app.ingest.build_index import index_clean_file
 from app.ingest.file_names import make_safe_file_name
+from app.ingest.loader import parse_pdf_with_llama_cloud
 from app.logs.request_log import write_log
 from app.model import AskRequest, AskResponse, SourceItem
+from app.ingest.upload_files import (
+    MAX_PDF_PAGES, MAX_UPLOAD_BYTES,
+    check_pdf_header, count_pdf_pages, name_is_taken, save_upload_file,
+)
+from app.paths import RAW_DOCS_DIR
 
 
 app = FastAPI(title="Docbase Assistant")
@@ -91,15 +98,102 @@ def ask(request: AskRequest):
     # write_log("ai_ask.log", "ask finished", f"{seconds:.1f} seconds, {len(source_items)} sources")
     return AskResponse(answer=clean_answer, sources=source_items)
 
+def remove_created_files(paths):
+    """Removes the files a failed upload created. A file that was never created is skipped.
+    A file that cannot be removed is logged, so the original error still reaches the client."""
+    for path in paths:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            write_log("upload.log", "Could not remove file", f"{path.name}: {error}", logging.ERROR)
+
+
 @app.post("/upload", dependencies=[Depends(check_password)])
 def upload(file: UploadFile):
     # if not file.filename.lower().endswith(".pdf"):
     if file.filename is None or not file.filename.lower().endswith(".pdf"):
         write_log("upload.log", "Rejected upload", f"filename={file.filename!r}", logging.WARNING)
         raise HTTPException(status_code=400, detail="only PDF files are accepted")
-    # real version: save, extract text, chunk, embed, replace_source
-    file_name = make_safe_file_name(file.filename)
-    return {"file": file.filename, "chunks": 0}
+    start_time = time.monotonic()
+
+    # 1. Make the name safe. The raw name from the client is used only in log lines after this.
+    try:
+        safe_file_name = make_safe_file_name(file.filename)
+    except ValueError as error:
+        write_log("upload.log", "Rejected upload", f"filename={file.filename!r}, reason={error}", logging.WARNING)
+        raise HTTPException(status_code=400, detail=str(error))
+
+    # 2. The name must be free: the PDF and its two .md files must not exist yet (decision U2).
+    if name_is_taken(safe_file_name):
+        write_log("upload.log", "Rejected upload", f"file={safe_file_name!r}, reason=name already exists", logging.WARNING)
+        raise HTTPException(status_code=409, detail="a file with this name already exists")
+
+    # 3. The content must start like a PDF. file.file is the real file object inside UploadFile.
+    try:
+        check_pdf_header(file.file)
+    except ValueError as error:
+        write_log("upload.log", "Rejected upload", f"file={safe_file_name!r}, reason={error}", logging.WARNING)
+        raise HTTPException(status_code=400, detail=str(error))
+
+    # The three files one upload creates. They are removed again if a later step fails (decision U7).
+    pdf_path = RAW_DOCS_DIR / safe_file_name
+    llama_md_path = pdf_path.with_name(pdf_path.stem + "_llama.md")
+    clean_md_path = pdf_path.with_name(pdf_path.stem + "_clean.md")
+    created_paths = [pdf_path, llama_md_path, clean_md_path]
+
+    # 4. Save in pieces with the size limit. On "too large" the half-saved file is already removed.
+    try:
+        saved_bytes = save_upload_file(file.file, pdf_path, MAX_UPLOAD_BYTES)
+    except ValueError as error:
+        write_log("upload.log", "Rejected upload", f"file={safe_file_name!r}, reason={error}", logging.WARNING)
+        raise HTTPException(status_code=413, detail=str(error))
+    except FileExistsError:
+        # Another upload created the same name between step 2 and here. That file is not ours: leave it.
+        write_log("upload.log", "Rejected upload", f"file={safe_file_name!r}, reason=name already exists", logging.WARNING)
+        raise HTTPException(status_code=409, detail="a file with this name already exists")
+
+    # 5. Count the pages BEFORE LlamaCloud, because LlamaCloud charges per page (decision U3).
+    try:
+        page_count = count_pdf_pages(pdf_path)
+    except ValueError as error:
+        remove_created_files(created_paths)
+        write_log("upload.log", "Rejected upload", f"file={safe_file_name!r}, reason={error}", logging.WARNING)
+        raise HTTPException(status_code=422, detail=str(error))
+    if page_count < 1 or page_count > MAX_PDF_PAGES:
+        remove_created_files(created_paths)
+        write_log("upload.log", "Rejected upload",
+                  f"file={safe_file_name!r}, reason={page_count} pages, limit {MAX_PDF_PAGES}", logging.WARNING)
+        raise HTTPException(status_code=422,
+                            detail=f"the PDF has {page_count} pages, allowed is 1 to {MAX_PDF_PAGES}")
+
+    # 6. PDF -> markdown with LlamaCloud. This writes the _llama.md and _clean.md files next to the PDF.
+    try:
+        parse_pdf_with_llama_cloud(pdf_path)
+    except Exception as error:
+        remove_created_files(created_paths)
+        # the real error goes to the log, the client gets a fixed text
+        write_log("upload.log", "LlamaCloud parse failed",
+                  f"file={safe_file_name!r}, {type(error).__name__}: {error}", logging.ERROR)
+        raise HTTPException(status_code=502, detail="the PDF could not be converted to text")
+
+    # 7. Chunk, embed and store. Only the last part of this writes to Chroma, so a failure leaves the index unchanged.
+    try:
+        source_file, added, tokens = index_clean_file(clean_md_path)
+    except Exception as error:
+        remove_created_files(created_paths)
+        write_log("upload.log", "Indexing failed",
+                  f"file={safe_file_name!r}, {type(error).__name__}: {error}", logging.ERROR)
+        raise HTTPException(status_code=503, detail="the file could not be indexed, try again later")
+    if added == 0:
+        remove_created_files(created_paths)
+        write_log("upload.log", "Rejected upload", f"file={safe_file_name!r}, reason=no text found", logging.WARNING)
+        raise HTTPException(status_code=422, detail="no text found in the PDF")
+
+    seconds = time.monotonic() - start_time
+    write_log("upload.log", "upload finished",
+              f"file={source_file!r}, bytes={saved_bytes}, pages={page_count}, chunks={added}, "
+              f"tokens={tokens}, seconds={seconds:.1f}")
+    return {"file": source_file, "chunks": added}
 
 
 if __name__ == "__main__":

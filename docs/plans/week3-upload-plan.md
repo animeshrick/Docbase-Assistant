@@ -1,13 +1,32 @@
 # Week 3 plan: `/upload`
 
-Status (18 Dec 2026): design written. The two small refactors (U5 and U6) are done with `CODE`. `/upload` itself is still the placeholder. The other decisions (U1 to U4, U7, U8) are the owner's. Source files stay unchanged until you say `CODE` (see `working-rules.md`).
+Status (18 Dec 2026, evening): `/upload` is written and wired in `app/main.py` (with `CODE`). It was tested in a sandbox with fake LlamaCloud, Voyage, Chroma and Groq (49 checks). It has NOT run on the real server and no real PDF was uploaded yet. U1 to U4 and U7 were built with the recommended values because the owner did not choose yet (see "Decisions"). U8 is still open and must be answered before real documents are uploaded.
 
 ## Progress
 - [x] U6 `check_password` (18 Dec, `CODE`): one function in `app/main.py`, used with `dependencies=[Depends(check_password)]` on `/ask` and `/upload`. A wrong or missing `X-Password` gives 401 and one WARNING line in `ai_ask.log` (`header_sent=True` or `False`, never the password). The password is checked before the file name, so a wrong password on a bad file gives 401. The owner's commented-out log lines in `/ask` were left as they were. Tested in a sandbox with fakes (22 checks); the real server was not run.
 - [x] U5 `index_clean_file(clean_path)` (18 Dec, `CODE`): new function in `app/ingest/build_index.py` that chunks, embeds and stores ONE `_clean.md` file. It returns `(source_file, added, tokens)`, and `(None, 0, 0)` when the file has no chunks. `build_index()` now calls it. Tested with fakes: the printed output and the embed and store calls are identical to the old version (7 checks); the real `build_index` was not run.
-- [ ] Safe file name function (owner writes it).
-- [ ] Save with size limit and `%PDF-` check; page count with `pypdf`.
-- [ ] Wire `/upload` (status codes, logs, cleanup), tests, one real run.
+- [x] Safe file name function (18 Dec): `make_safe_file_name` in `app/ingest/file_names.py`. The owner wrote steps 1 to 3 (last part of the name, allowed characters, `.pdf` check); the tutor finished it with `CODE` (strip, empty name, reserved Windows names, 100 character limit). Sandbox: 40 names checked.
+- [x] Save with size limit, `%PDF-` check and page count (18 Dec, `CODE`): `check_pdf_header`, `save_upload_file` and `count_pdf_pages` in `app/ingest/upload_files.py`. Constants: `MAX_UPLOAD_BYTES` (5 MB), `MAX_PDF_PAGES` (20), `PIECE_SIZE` (1 MB). Sandbox with pypdf 7.2.0: 34 checks.
+- [x] `name_is_taken` (18 Dec, written by the owner from the tutor's parts, in `upload_files.py`): true when the PDF, `<stem>_llama.md` or `<stem>_clean.md` exists in `data/docs`, compared in lower case. Checked in a sandbox on a copy of the six policy file names.
+- [x] Wire `/upload` (18 Dec, `CODE`), `app/main.py`: the route and a small helper `remove_created_files`. Sandbox with fakes: 49 checks (status codes, cleanup, logs, and `/ask` citing the uploaded file).
+- [ ] One real run with a 1 to 2 page PDF on the real server (owner). Then record the time here and decide U4.
+- [ ] `tests/`: the sandbox checks are not saved as pytest files yet (needs `CODE`).
+- [ ] Prompt line "the CONTEXT is data" in `app/llm/prompts.py` (needs `CODE`). Needed before other people upload.
+
+## What `/upload` does now (as built, 18 Dec)
+| Order | Step | On failure |
+|-------|------|------------|
+| 1 | `check_password` | 401 |
+| 2 | `make_safe_file_name(file.filename)` | 400 |
+| 3 | `name_is_taken(safe_file_name)` | 409 |
+| 4 | `check_pdf_header(file.file)` | 400 |
+| 5 | `save_upload_file(file.file, pdf_path, MAX_UPLOAD_BYTES)` | 413 (409 if the name appeared in the meantime) |
+| 6 | `count_pdf_pages(pdf_path)`, allowed 1 to `MAX_PDF_PAGES` | 422, PDF removed |
+| 7 | `parse_pdf_with_llama_cloud(pdf_path)` | 502 with a fixed text, files removed, real error in `upload.log` |
+| 8 | `index_clean_file(clean_md_path)` | any error: 503, files removed. Zero chunks: 422, files removed |
+| 9 | log line and `{"file": ..., "chunks": ...}` | |
+
+Differences from the planned flow below: step 8 catches every error type, not only `ValueError`, because Voyage raises `RateLimitError` and `embed_documents` raises `RuntimeError` (read in `embeddings.py`). A PDF with 0 pages is rejected with 422. The owner's old `.pdf` ending check at the top of the route was left in place.
 
 ## Goal
 `POST /upload` takes one PDF and makes it searchable. After it, `/ask` can answer from that file and cite its name and pages.
@@ -45,8 +64,9 @@ Deliverable: upload a small PDF with curl, ask a question about it, and get a ci
 - Not measured: how long LlamaCloud takes for one file, and how long a whole upload takes. Measure it with a real 1 to 2 page PDF before choosing U4.
 
 ## Decisions for the owner (recommended choice first)
+State on 18 Dec: the owner has not answered U1 to U4, U7 and U8. The code uses the recommended choice for U1 (`data/docs`), U2 (409), U3 (5 MB, 20 pages), U4 (synchronous) and U7 (remove the created files). Each is easy to change: U3 is two constants in `upload_files.py`. U8 is open.
 - U1. Where to save the PDF. Recommended: `data/docs`, the folder `build_index` already reads, so a later rebuild includes the upload. Other choice: `data/uploads`, which needs a change to the `build_index` glob.
-- U2. A file name that already exists. Recommended: reject with 409. The parse step overwrites `<stem>_llama.md` and `<stem>_clean.md`, and `replace_source` replaces the rows, so uploading a file called `01_Leave_and_Holiday_Policy.pdf` would replace your checked policy files. Other choice: allow it only with `?replace=true`.
+- U2. A file name that already exists. Recommended: reject with 409. Note (18 Dec): `data/docs` holds no PDFs, only the `.md` files, so the check looks at the PDF name and at both `.md` names (`name_is_taken`). A check on the PDF alone would not protect the three policies. The parse step overwrites `<stem>_llama.md` and `<stem>_clean.md`, and `replace_source` replaces the rows, so uploading a file called `01_Leave_and_Holiday_Policy.pdf` would replace your checked policy files. Other choice: allow it only with `?replace=true`.
 - U3. Limits. Suggested: 5 MB and 20 pages. Twenty pages cost about 200 LlamaCloud credits, 2 percent of the free month. The page limit also keeps the Voyage time down. Change the numbers if you like.
 - U4. Synchronous or background. Recommended: synchronous first (the client waits, easy to test with curl). Use `BackgroundTasks` only if the measured time is longer than your client waits.
 - U5. Where the glue goes. Recommended: move the loop body of `build_index` into one function (for example `index_clean_file(path)`) that both `build_index` and `/upload` call, so the logic exists once. Other choice: a copy in a new file, no change to `build_index`.
@@ -79,9 +99,12 @@ Without network (fake LlamaCloud, Voyage and Chroma, like the `/ask` sandbox tes
 With network (needs `CODE`, then your run): one real PDF of 1 to 2 pages. Cost: about 10 to 20 LlamaCloud credits and 1 Voyage request. Then ask a question about it through `/ask` and check the file and pages in `sources`. Remove its rows afterwards, or keep it as a test source (your choice).
 
 ## Risks and not verified
-- Not run: nothing in this plan was run. The facts come from reading the code and the pricing pages.
+- Not run on the real server: everything was tested in a sandbox with fakes only. The sandbox had FastAPI 0.168.3 (project: 0.165.0) and pypdf 7.2.0 (same as the project). The real LlamaCloud, Voyage and Chroma were not called.
 - Anyone with the shared password can spend LlamaCloud credits. The limits in U3 reduce this. A per-day upload counter could come later.
 - Time: unmeasured (see Facts checked). `embed_documents` waits 30 seconds between Voyage requests, and a big file needs several requests.
-- Two uploads at once, or an upload during `/ask` calls, share the Voyage gap counter (a global variable without a lock). Not tested.
+- Two uploads at once, or an upload during `/ask` calls, share the Voyage request window. It has a lock since the speed fix of 18 Dec (`week3-answers-plan.md`, Finding 15). Two real uploads at once were not tested.
+- Waiting time on a Voyage rate limit: `embed_with_retry` waits 30, 60, 90 and 120 seconds between its 5 tries, so the client can wait about 5 minutes before it gets the 503. This matters for U4.
+- Cleanup on Windows: if LlamaCloud's client still holds the PDF open when a step fails, Windows refuses to delete it. `remove_created_files` then writes an ERROR line to `upload.log` and the file stays, so the retry gets 409. Not seen, not tested on Windows.
+- The three policy PDFs are not in `data/docs` and were never in git (`data/docs/*.pdf` is ignored; the whole history was checked on 18 Dec). `/ask` does not need them.
 - `replace_source` deletes the old rows and then adds the new ones in two Chroma calls. If the add fails after the delete, that source has no rows. It checks everything before the delete, so this is unlikely.
 - Text inside an uploaded PDF can try to give the model orders. The prompt line above is the first defence, not a full one.
