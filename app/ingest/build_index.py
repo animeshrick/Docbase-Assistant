@@ -14,6 +14,27 @@ from app.retrieval.embeddings import embed_documents
 from app.retrieval.vector_store import get_collection, replace_source
 
 
+def index_clean_file(clean_path):
+    """Chunks ONE cleaned file, embeds the chunks and replaces that source file in Chroma (D7).
+    Returns (source_file, added, tokens): the source file name, how many rows were stored and how many
+    tokens the chunk texts have. added is 0 (and nothing is stored) when the file has no chunks.
+    Used by build_index below, and later by /upload."""
+    chunks = build_chunks(clean_path)
+    if not chunks:
+        return None, 0, 0
+
+    tokens = 0
+    texts = []  # what Voyage reads for each chunk: heading, blank line, text (D1). A new list for each file.
+    for chunk in chunks:
+        texts.append(chunk["section_heading"] + "\n\n" + chunk["text"])
+        tokens += count_tokens(chunk["text"])
+
+    vectors = embed_documents(texts)  # one call per file: Voyage batches and waits inside
+    source_file = chunks[0]["source_file"]
+    added = replace_source(source_file, chunks, vectors)
+    return source_file, added, tokens
+
+
 def build_index():
     clean_files = sorted(RAW_DOCS_DIR.glob("*_clean.md"))
     if not clean_files:
@@ -24,20 +45,12 @@ def build_index():
     total_tokens = 0
 
     for path in clean_files:
-        chunks = build_chunks(path)
-        if not chunks:
+        source_file, added, tokens = index_clean_file(path)
+        if added == 0:
             print(f"skipped {path.name}: no chunks")
             continue
-
-        texts = []  # what Voyage reads for each chunk: heading, blank line, text (D1). A new list for each file.
-        for chunk in chunks:
-            texts.append(chunk["section_heading"] + "\n\n" + chunk["text"])
-            total_tokens += count_tokens(chunk["text"])
-
-        vectors = embed_documents(texts)  # one call per file: Voyage batches and waits inside
-        source_file = chunks[0]["source_file"]
-        added = replace_source(source_file, chunks, vectors)
         total_chunks += added
+        total_tokens += tokens
         print(f"{source_file}: {added} chunks stored")
 
     print(f"total chunks: {total_chunks}")

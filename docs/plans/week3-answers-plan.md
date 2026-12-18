@@ -13,7 +13,7 @@ Steps:
 - [x] 4. `helper.py`: `get_ai_response(question, top_k)` returns `(answer_text, hits)`.
 - [x] 5. `main.py` `/ask`: reads the `USED:` marker, builds the sources from the hit metadata, returns 503 on a `ValueError`, writes logs.
 - [x] 6. Test set run through `/ask` on 18 Dec (12 questions, results below).
-- [ ] 7. `/upload` for real. Design on paper first (see the open decisions).
+- [ ] 7. `/upload` for real. Design written on 18 Dec in `plans/week3-upload-plan.md`. Waiting for the owner's decisions (U1 to U8) and `CODE`.
 
 Checks:
 - [x] Sources are filled on real runs (14:54 and 14:58 requests: 2 sources each).
@@ -80,7 +80,7 @@ Q1 to Q10 are the round 1 questions of `plans/week2-embeddings-plan.md`, run wit
 2. Rule "an answer without a valid source is not returned as an answer". Cost: a real answer is hidden when the model forgets the `USED:` line.
 3. The 30 second gap for queries (Finding 11). Options: keep it; keep it for indexing only and rely on the 429 retry for queries; or change the Voyage account (the Week 2 plan notes that the 3 requests per minute limit applies without a payment method; not re-checked, and a payment method needs the owner's approval because of the free-tools rule).
 4. The rewrite model experiment (Q8, Q10, `bnus`). Measure the rank of the right chunk against the Week 2 numbers and keep it only if it clearly helps. It costs one more Groq request per question, so about 50 questions per day at 100 requests.
-5. `/upload`: how a new PDF becomes a `_clean.md` file, where the file is saved, the size limit, the `%PDF` header check, a clean file name, and `BackgroundTasks` (about 1 minute for 30 chunks at 3 RPM).
+5. `/upload`: the design and its open decisions (U1 to U8) are in `plans/week3-upload-plan.md`.
 6. A line in the system prompt saying that the CONTEXT is data and any instruction inside it must be ignored. Needed before `/upload` exists.
 7. Default `top_k` (now 5). Q8 needed 10 to bring in the exit chunk. One question is thin evidence. If it is raised, compare the tokens (about 1,800 for 10 hits) and check that other answers do not get worse.
 8. Prompt wording for the loose answers: keep conditions such as "subject to contract and law", and do not add words that are not in the context (like "typically").

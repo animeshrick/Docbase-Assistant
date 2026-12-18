@@ -3,7 +3,7 @@ import re
 import time
 import secrets
 
-from fastapi import FastAPI, UploadFile, HTTPException, Header
+from fastapi import FastAPI, UploadFile, HTTPException, Header, Depends
 
 from app.config import get_required_setting
 from app.helper import get_ai_response
@@ -13,21 +13,25 @@ from app.model import AskRequest, AskResponse, SourceItem
 
 app = FastAPI(title="Docbase Assistant")
 
-@app.get("/")
-async def root():
-    return {"message": "Docbase Assistant API"}
 
-@app.post("/ask", response_model=AskResponse)
-def ask(request: AskRequest, x_password: str | None = Header(default=None)):
+def check_password(x_password: str | None = Header(default=None)):
+    """Used with Depends on every route that needs the password. The client sends the header X-Password.
+    Raises 401 when it is missing or wrong. The password itself is never logged."""
     expected_password = get_required_setting("PASSWORD")
     if x_password is None or not secrets.compare_digest(
         x_password.encode("utf-8"), expected_password.encode("utf-8")
     ):
-        # never log the password itself, only whether the header was sent at all
+        # only whether the header was sent at all is logged
         write_log("ai_ask.log", "Rejected password",
                   f"header_sent={x_password is not None}", logging.WARNING)
         raise HTTPException(status_code=401, detail="The given password is incorrect")
 
+@app.get("/")
+async def root():
+    return {"message": "Docbase Assistant API"}
+
+@app.post("/ask", response_model=AskResponse, dependencies=[Depends(check_password)])
+def ask(request: AskRequest):
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="the question is empty")
 
@@ -35,7 +39,7 @@ def ask(request: AskRequest, x_password: str | None = Header(default=None)):
     k = request.top_k
     start_time = time.monotonic()
     # !r shows the question inside quotes, so a line break in it cannot break the log line
-    write_log("ai_ask.log", "question received", f"top_k={k}, question={question!r}")
+    # write_log("ai_ask.log", "question received", f"top_k={k}, question={question!r}")
 
     # real version: embed_query -> search -> build prompt -> call Groq
     try:
@@ -76,18 +80,17 @@ def ask(request: AskRequest, x_password: str | None = Header(default=None)):
             write_log("ai_ask.log", "Model used a chunk number that does not exist",
                       f"number={number}, hits={len(hits)}", logging.WARNING)
 
-    if clean_answer.upper().startswith("NOT_FOUND"):
-        write_log("ai_ask.log", "Model said NOT_FOUND", f"question={question!r}")
-    elif not source_items:
-        write_log("ai_ask.log", "Answer has no sources (USED line missing or unreadable)",
-                  f"reply={answer_text!r}", logging.WARNING)
+    # if clean_answer.upper().startswith("NOT_FOUND"):
+    #     write_log("ai_ask.log", "Model said NOT_FOUND", f"question={question!r}")
+    # elif not source_items:
+    #     write_log("ai_ask.log", "Answer has no sources (USED line missing or unreadable)",
+    #               f"reply={answer_text!r}", logging.WARNING)
 
-    write_log("ai_ask.log", "ai_response: ", [answer_text, used_numbers])
     seconds = time.monotonic() - start_time
-    write_log("ai_ask.log", "ask finished", f"{seconds:.1f} seconds, {len(source_items)} sources")
+    # write_log("ai_ask.log", "ask finished", f"{seconds:.1f} seconds, {len(source_items)} sources")
     return AskResponse(answer=clean_answer, sources=source_items)
 
-@app.post("/upload")
+@app.post("/upload", dependencies=[Depends(check_password)])
 def upload(file: UploadFile):
     # if not file.filename.lower().endswith(".pdf"):
     if file.filename is None or not file.filename.lower().endswith(".pdf"):
