@@ -1,9 +1,11 @@
 import logging
 import re
 import time
+import secrets
 
-from fastapi import FastAPI, UploadFile, HTTPException
+from fastapi import FastAPI, UploadFile, HTTPException, Header
 
+from app.config import get_required_setting
 from app.helper import get_ai_response
 from app.logs.request_log import write_log
 from app.model import AskRequest, AskResponse, SourceItem
@@ -16,7 +18,13 @@ async def root():
     return {"message": "Docbase Assistant API"}
 
 @app.post("/ask", response_model=AskResponse)
-def ask(request: AskRequest):
+def ask(request: AskRequest, x_password: str | None = Header(default=None)):
+    expected_password = get_required_setting("PASSWORD")
+    if x_password is None or not secrets.compare_digest(
+        x_password.encode("utf-8"), expected_password.encode("utf-8")
+    ):
+        raise HTTPException(status_code=401, detail="The given password is incorrect")
+
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="the question is empty")
 
