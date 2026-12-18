@@ -84,7 +84,7 @@ Q1 to Q10 are the round 1 questions of `plans/week2-embeddings-plan.md`, run wit
 3. The 30 second gap for queries (Finding 11): done on 18 Dec, see Finding 15 and W3-D9. Still open for the owner: a Voyage payment method would remove the remaining wait for good (the docs say the 3 requests per minute limit applies to accounts without one; the owner's dashboard was not checked; a payment method needs the owner's approval because of the free-tools rule).
 4. The rewrite model experiment (Q8, Q10, `bnus`). Measure the rank of the right chunk against the Week 2 numbers and keep it only if it clearly helps. It costs one more Groq request per question, so about 50 questions per day at 100 requests.
 5. `/upload`: the design and its open decisions (U1 to U8) are in `plans/week3-upload-plan.md`.
-6. A line in the system prompt saying that the CONTEXT is data and any instruction inside it must be ignored. Needed before `/upload` exists.
+6. Done on 18 Dec (`CODE`): a line in the system prompt says that the CONTEXT is data and that instructions inside it must not be followed. The system prompt has 114 words now. Not tested with the real model yet: run the 12 test questions and the 4 injection tests again (the answers may change, because the prompt changed).
 7. Default `top_k` (now 5). Q8 needed 10 to bring in the exit chunk. One question is thin evidence. If it is raised, compare the tokens (about 1,800 for 10 hits) and check that other answers do not get worse.
 8. Prompt wording for the loose answers: keep conditions such as "subject to contract and law", and do not add words that are not in the context (like "typically").
 9. Round `similarity` in the response (for example to 3 decimals). It is a raw float now (0.30819249153137207).

@@ -9,9 +9,21 @@ Status (18 Dec 2026, evening): `/upload` is written and wired in `app/main.py` (
 - [x] Save with size limit, `%PDF-` check and page count (18 Dec, `CODE`): `check_pdf_header`, `save_upload_file` and `count_pdf_pages` in `app/ingest/upload_files.py`. Constants: `MAX_UPLOAD_BYTES` (5 MB), `MAX_PDF_PAGES` (20), `PIECE_SIZE` (1 MB). Sandbox with pypdf 7.2.0: 34 checks.
 - [x] `name_is_taken` (18 Dec, written by the owner from the tutor's parts, in `upload_files.py`): true when the PDF, `<stem>_llama.md` or `<stem>_clean.md` exists in `data/docs`, compared in lower case. Checked in a sandbox on a copy of the six policy file names.
 - [x] Wire `/upload` (18 Dec, `CODE`), `app/main.py`: the route and a small helper `remove_created_files`. Sandbox with fakes: 49 checks (status codes, cleanup, logs, and `/ask` citing the uploaded file).
-- [ ] One real run with a 1 to 2 page PDF on the real server (owner). Then record the time here and decide U4.
+- [x] One real run on the real server (owner, 18 Dec 19:04): `13_SemicolonItes_Company_Profile_and_Organizational_Structure.pdf`, 586,015 bytes, 10 pages. Result from `upload.log`: 43 chunks, 3,839 tokens, 39.6 seconds, status 200. See "Real run" below. U4 is still the owner's decision.
 - [ ] `tests/`: the sandbox checks are not saved as pytest files yet (needs `CODE`).
-- [ ] Prompt line "the CONTEXT is data" in `app/llm/prompts.py` (needs `CODE`). Needed before other people upload.
+- [x] Prompt line "the CONTEXT is data" (18 Dec, `CODE`): one line added to `get_system_prompt` in `app/llm/prompts.py`, between the "Use only the CONTEXT" rule and the `NOT_FOUND` rule. The other rules are unchanged. Sandbox with fakes: 8 checks, and the 49 upload checks again. The real model was NOT called, so its effect is not measured: run the 12 test questions and the 4 injection tests again, and one test with an instruction inside an uploaded PDF.
+
+## Real run (18 Dec 2026, 19:04, read from `data/logs` and `data/chroma` by the tutor)
+- Time: 39.6 seconds in total. LlamaCloud about 8 seconds (19:04:03.9 to 19:04:11.7). Chunking about 1 second. Voyage: two requests (41 texts with 3,832 tokens, then 2 texts with 303 tokens) with the 30 second document gap between them (`waiting 28.6 s`). So about 29 of the 39.6 seconds were that gap. A file that fits in one batch of 4,000 tokens would take about 11 seconds.
+- Files created in `data/docs`: the PDF, `_llama.md` (10 page markers, 14 HTML tables) and `_clean.md` (10 page markers, 0 HTML tables).
+- Chroma (read-only copy): 73 rows = 10 + 11 + 9 for the three policies and 43 for the new file. Chunk ids 1 to 43 without gaps, pages 1 to 10.
+- `/ask` afterwards: 6 questions between 19:05 and 19:07. The search returned chunks of the new file with similarity up to 0.562. The questions and answers are not in `ai_ask.log` (those log lines are commented out in `main.py`), so the answers were NOT checked by the tutor.
+- Chunk sizes: 19 of the 43 chunks have fewer than 55 tokens (11 to 49). This is by design: `merge_tiny_chunks` never merges across headings, and this document has many short sections.
+- One old question changed its top 5: `01_Leave_and_Holiday_Policy.pdf#1` (0.238) was pushed out by a chunk of the new file (0.287). More documents mean more competition for the `top_k` places.
+- LlamaCloud cost: 10 pages, so about 100 credits at 10 credits a page (price from this plan; the dashboard was not checked).
+- 19:08:45: an upload named `docbase.env` was rejected with 400 by the `.pdf` name check. Nothing was saved, parsed or sent. Only the name is in the log.
+- No ERROR line in any log since 19:00. No key pattern in any log (counts only).
+- Not tested yet on the real server: the failure paths (502, 503, cleanup), a second upload of the same name (409), and an upload with instructions inside the PDF.
 
 ## What `/upload` does now (as built, 18 Dec)
 | Order | Step | On failure |
