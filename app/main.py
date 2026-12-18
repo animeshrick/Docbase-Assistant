@@ -23,6 +23,9 @@ def ask(request: AskRequest, x_password: str | None = Header(default=None)):
     if x_password is None or not secrets.compare_digest(
         x_password.encode("utf-8"), expected_password.encode("utf-8")
     ):
+        # never log the password itself, only whether the header was sent at all
+        write_log("ai_ask.log", "Rejected password",
+                  f"header_sent={x_password is not None}", logging.WARNING)
         raise HTTPException(status_code=401, detail="The given password is incorrect")
 
     if not request.question.strip():
