@@ -7,6 +7,7 @@ from fastapi import FastAPI, UploadFile, HTTPException, Header, Depends
 
 from app.config import get_required_setting
 from app.helper import get_ai_response
+from app.ingest.file_names import make_safe_file_name
 from app.logs.request_log import write_log
 from app.model import AskRequest, AskResponse, SourceItem
 
@@ -97,6 +98,7 @@ def upload(file: UploadFile):
         write_log("upload.log", "Rejected upload", f"filename={file.filename!r}", logging.WARNING)
         raise HTTPException(status_code=400, detail="only PDF files are accepted")
     # real version: save, extract text, chunk, embed, replace_source
+    file_name = make_safe_file_name(file.filename)
     return {"file": file.filename, "chunks": 0}
 
 
