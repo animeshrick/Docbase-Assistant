@@ -40,12 +40,16 @@ Look and layout (22 Dec, 16:44, `CODE for the UI changes`): a theme file `ui/.st
 - Deliverable: you can upload a PDF and chat with it in the browser.
 
 ## Week 5: Evaluate and improve
+Status (22 Dec 2026): not started. `hybrid.py` and `run_eval.py` are placeholders and `questions.csv` has 15 questions. The detailed plan is `plans/week5-6-plan.md`.
+
 - Fill `eval/data/questions.csv` with 30 to 50 questions from your sample docs.
 - Write `run_eval.py` to report source hit rate and answer accuracy.
 - Add BM25 hybrid search in `hybrid.py` and compare the scores.
 - Deliverable: `docs/eval-results.md` with before and after numbers. This is the strongest CV talking point.
 
 ## Week 6: Cost, logs and deployment
+Status (22 Dec 2026): not started, except that the owner deployed the screen on Streamlit Community Cloud (not checked by the tutor). The API has no host yet. Hugging Face Spaces is no longer free for Docker apps (their docs, read on 22 Dec), so the host is an open decision: see H1 in `plans/week5-6-plan.md`.
+
 - Log question, sources, tokens and latency to SQLite.
 - Build the Docker image and run it locally.
 - Deploy to Hugging Face Spaces (free) and get a public link.
