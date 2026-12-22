@@ -34,11 +34,11 @@ def ask_groq(system_prompt: str, user_prompt: str):
         # tokens are logged because the free plan has a daily token limit
         write_log("groq.log", "Groq call finished",
                   f"model={model_name}, finish_reason={choice.finish_reason}, {token_text}, seconds={seconds:.1f}")
-        # if choice.finish_reason == "length":
-        #     write_log("groq.log", "Answer was cut off by max_completion_tokens", model_name, logging.WARNING)
-        # if not choice.message.content:
-        #     write_log("groq.log", "Groq returned an empty answer",
-        #               f"finish_reason={choice.finish_reason}", logging.WARNING)
+        if choice.finish_reason == "length":
+            write_log("groq.log", "Answer was cut off by max_completion_tokens", model_name, logging.WARNING)
+        if not choice.message.content:
+            write_log("groq.log", "Groq returned an empty answer",
+                      f"finish_reason={choice.finish_reason}", logging.WARNING)
         return choice.message.content
     except RateLimitError as error:
         write_log("GroqError.log", "Groq rate limit", error, log_level=logging.ERROR)

@@ -23,7 +23,7 @@ Status (16 Dec 2026): Steps 1 to 5 done. Smoke check round 1 run: the right chun
 - Deliverable: a command-line search that prints top chunks with scores.
 
 ## Week 3: Answers with citations
-Status (18 Dec 2026): `/ask` works end to end on real data (answer, sources from the chunk metadata, `NOT_FOUND` for out-of-scope questions). `/upload` is still a placeholder. Open items are in `plans/week3-answers-plan.md`.
+Status (22 Dec 2026): `/ask` and `/upload` both work on real data. `/upload` was built on 18 Dec and run for real the same day (10 page PDF, 43 chunks, 39.6 seconds). Since 22 Dec an answer without a valid source is returned as the fixed "not found" sentence, and `similarity` is rounded to 3 decimals. Open items (the owner's decisions U1 to U8, `top_k`, the pytest files, the chunker fallback for PDFs without `##` headings) are in `plans/week3-answers-plan.md` and `plans/week3-upload-plan.md`.
 
 - Create the Groq account and key (free).
 - Write the prompt so the model answers only from the context and says "not found" otherwise.
@@ -31,6 +31,8 @@ Status (18 Dec 2026): `/ask` works end to end on real data (answer, sources from
 - Deliverable: `/ask` returns an answer with a list of file names and page numbers.
 
 ## Week 4: Usable interface
+Status (22 Dec 2026): `ui/streamlit_app.py` is written (`CODE: streamlit_app`). The owner wrote the title, the password box, the history loop and the input box; the tutor finished the rest. It has the password box, PDF upload with a button, chat history in `st.session_state`, a sources panel under each answer and plain messages for errors. It talks to the API over HTTP with `requests` and never reads `.env`. Tested in a sandbox on Streamlit 1.67.0 with a fake API (33 checks). NOT run on the owner's machine or against the real API yet.
+
 - Streamlit app with file upload, chat history and a sources panel.
 - Handle empty results and unsupported files gracefully.
 - Deliverable: you can upload a PDF and chat with it in the browser.

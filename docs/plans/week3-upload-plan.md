@@ -23,7 +23,8 @@ Status (18 Dec 2026, evening): `/upload` is written and wired in `app/main.py` (
 - LlamaCloud cost: 10 pages, so about 100 credits at 10 credits a page (price from this plan; the dashboard was not checked).
 - 19:08:45: an upload named `docbase.env` was rejected with 400 by the `.pdf` name check. Nothing was saved, parsed or sent. Only the name is in the log.
 - No ERROR line in any log since 19:00. No key pattern in any log (counts only).
-- Not tested yet on the real server: the failure paths (502, 503, cleanup), a second upload of the same name (409), and an upload with instructions inside the PDF.
+- 22 Dec, 11:57:29: the same PDF was uploaded again and was rejected with 409 (`reason=name already exists`). Chroma still had 73 rows afterwards.
+- Not tested yet on the real server: the failure paths (502, 503, cleanup) and an upload with instructions inside the PDF.
 
 ## What `/upload` does now (as built, 18 Dec)
 | Order | Step | On failure |
