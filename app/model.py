@@ -9,6 +9,8 @@ class SourceItem(BaseModel):
     page_start: int
     page_end: int
     similarity: float
+    section_heading: str  # the heading the chunk stands under, or "(no heading)"
+    excerpt: str          # the first part of the chunk text, so the reader can see what was used
 
 class AskResponse(BaseModel):
     answer: str

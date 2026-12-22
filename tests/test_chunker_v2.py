@@ -130,21 +130,19 @@ def test_group_lines_section_spans_pages():
     assert result == expected_result
 
 
-def test_group_lines_no_headings_logs_warning():
+def test_group_lines_no_headings_keeps_text():
     """
     Case 8 | group_lines_by_section
     Input idea: [(1, "just text")]
-    Today (verified): returns [] (the text line is dropped from the result).
-    Also check: write_log is called once with logging.WARNING.
-    Hint: silence_logs is autouse, so inside this test call monkeypatch.setattr
-    again with a function that appends its arguments to a list. The later
-    setattr wins. Then assert on the list.
+    Changed on 22 Dec 2026: text without a heading above it is no longer dropped.
+    It becomes a section named "(no heading)" (chunker.NO_HEADING).
+    Before that date this returned [] and only wrote a WARNING to the log.
     """
     # Arrange
     input = [(1, "just text")]
     # Act
     result = group_lines_by_section(input)
-    excepted_output = []
+    excepted_output = [{'heading': '(no heading)', 'pages': [1], 'lines': [(1, 'just text')]}]
     # Assert
     assert result == excepted_output
 

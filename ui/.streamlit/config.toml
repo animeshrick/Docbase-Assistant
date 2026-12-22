@@ -1,0 +1,17 @@
+# The look of the Docbase Assistant screen. Streamlit reads this file by itself,
+# because it is in a ".streamlit" folder next to streamlit_app.py.
+# After a change here, stop "streamlit run" and start it again.
+
+[theme]
+base = "dark"
+primaryColor = "#4F9CF9"              # buttons, links and the frame of the active box
+backgroundColor = "#0F141B"           # the page
+secondaryBackgroundColor = "#19212D"  # sidebar, input boxes, chat bubbles
+textColor = "#E6EAF0"
+borderColor = "#2C3748"               # frames of cards and boxes
+baseRadius = "medium"                 # how round the corners are
+showSidebarBorder = true
+
+[client]
+# "viewer" hides the developer items at the top right (Deploy, Rerun, Clear cache).
+toolbarMode = "viewer"

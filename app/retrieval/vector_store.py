@@ -66,6 +66,18 @@ def replace_source(source_file, chunks, vectors):
     return len(chunk_ids)
 
 
+def delete_source(source_file):
+    """Removes every row of source_file from Chroma. Returns how many rows were removed.
+    A file that has no rows gives 0. It calls no Voyage API and touches no file in data/docs."""
+    collection = get_collection()
+    # include=[] asks for the ids only, so no text or vectors are loaded just to count
+    found = collection.get(where={"source_file": source_file}, include=[])
+    row_count = len(found["ids"])
+    if row_count > 0:
+        collection.delete(where={"source_file": source_file})
+    return row_count
+
+
 def search(query_vector, k=5):
     """Returns the k chunks closest to query_vector, nearest first. It calls no Voyage API:
     the vector comes from embed_query. Each hit is a dict with

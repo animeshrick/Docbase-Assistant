@@ -66,8 +66,11 @@ def group_lines_by_section(tagged_lines):
             if page_no not in current_section["pages"]:
                 current_section["pages"].append(page_no)
         elif line.strip():
-            # Content before the first heading is logged, not silently dropped
-            write_log("chunker.log", "Line before first heading", f"Page {page_no}: {line}", logging.WARNING)
+            # Text before the first heading used to be dropped. It now starts a section of its own,
+            # so a document without any ## or ### heading (a letter, an invoice) still gives chunks.
+            write_log("chunker.log", "Text before the first heading",
+                      f"Page {page_no}: kept in a section named {NO_HEADING!r}", logging.INFO)
+            current_section = {"heading": NO_HEADING, "pages": [page_no], "lines": [(page_no, line)]}
     if current_section is not None:
         result.append(current_section)
     return result
@@ -80,6 +83,7 @@ client = voyageai.Client()
 MAX_CHUNK_TOKENS = 500  # measured with count_tokens (Voyage tokenizer)
 OVERLAP_TOKENS = 50
 MIN_CHUNK_TOKENS = 55  # a chunk under this is merged into a neighbour (about 40 words)
+NO_HEADING = "(no heading)"  # section name for text that has no ## or ### heading above it
 
 
 def keep_tables_whole(section_text):
@@ -289,6 +293,30 @@ def merge_tiny_chunks(chunks, min_tokens=MIN_CHUNK_TOKENS, max_tokens=MAX_CHUNK_
     return merged
 
 
+def _join_tiny_start_chunk(chunks, min_tokens=MIN_CHUNK_TOKENS, max_tokens=MAX_CHUNK_TOKENS):
+    """
+    A short line above the first heading (a document number, a logo text) would be a chunk
+    of a few words on its own. Such a chunk is useless for search. So when the first chunk has
+    no heading and is under min_tokens, it is put at the top of the chunk after it.
+    The joined chunk keeps the real heading. Nothing is joined when the result would be
+    over max_tokens, or when the next chunk has no heading either.
+    The input list is not changed.
+    """
+    if len(chunks) < 2:
+        return chunks
+    first_chunk = chunks[0]
+    second_chunk = chunks[1]
+    if first_chunk["heading"] != NO_HEADING or second_chunk["heading"] == NO_HEADING:
+        return chunks
+    if count_tokens(first_chunk["text"]) >= min_tokens:
+        return chunks
+    joined = _join_chunks(first_chunk, second_chunk)
+    joined["heading"] = second_chunk["heading"]
+    if count_tokens(joined["text"]) > max_tokens:
+        return chunks
+    return [joined] + chunks[2:]
+
+
 def _source_names(file_path):
     """
     Work out the source file and the policy name from the cleaned file name.
@@ -327,6 +355,7 @@ def build_chunks(file_path):
             })
 
     chunks = merge_tiny_chunks(chunks, MIN_CHUNK_TOKENS, MAX_CHUNK_TOKENS)
+    chunks = _join_tiny_start_chunk(chunks, MIN_CHUNK_TOKENS, MAX_CHUNK_TOKENS)
 
     # chunk_index is set last, so merged chunks are numbered without gaps
     source_file, policy_name = _source_names(file_path)

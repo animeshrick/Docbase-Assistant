@@ -3,13 +3,22 @@ upload_files.py - small helpers for /upload. Each function has one job:
   check_pdf_header  - is the upload really a PDF?
   save_upload_file  - save the upload to disk in pieces, with a size limit
   count_pdf_pages   - how many pages does the saved PDF have?
+  name_is_taken     - does a document with this name exist already?
 They raise ValueError with a clear message. /upload turns that into a status code.
+
+The last part keeps the list of files that came in through /upload (data/uploaded_files.json),
+so that "delete the uploaded documents" never touches a document that was put there by hand.
 """
+import json
+import logging
+import threading
 from pathlib import Path
 
 from pypdf import PdfReader
 
-from app.paths import RAW_DOCS_DIR  # not used yet: the "name already exists" check will need it
+from app.ingest.file_names import make_safe_file_name
+from app.logs.request_log import write_log
+from app.paths import DATA_DIR, RAW_DOCS_DIR
 
 
 PIECE_SIZE = 1024 * 1024             # read 1 MB at a time
@@ -91,6 +100,74 @@ def name_is_taken(safe_file_name):
             return True
     # Part D
     return False
+
+
+# ---------- the list of uploaded files ----------
+# One JSON list of file names, for example ["report.pdf", "letter.pdf"].
+UPLOADED_LIST_PATH = DATA_DIR / "uploaded_files.json"
+# Two requests can finish at the same moment. The lock lets only one of them change the list at a time.
+_uploaded_list_lock = threading.Lock()
+
+
+def document_paths(safe_file_name):
+    """Returns the three files one document has in data/docs: the PDF, <stem>_llama.md and <stem>_clean.md."""
+    pdf_path = RAW_DOCS_DIR / safe_file_name
+    llama_md_path = pdf_path.with_name(pdf_path.stem + "_llama.md")
+    clean_md_path = pdf_path.with_name(pdf_path.stem + "_clean.md")
+    return [pdf_path, llama_md_path, clean_md_path]
+
+
+def _write_uploaded_names(names):
+    # Write to a second file first and then swap it in, so a crash cannot leave a half-written list.
+    temporary_path = UPLOADED_LIST_PATH.with_name(UPLOADED_LIST_PATH.name + ".tmp")
+    temporary_path.write_text(json.dumps(sorted(set(names)), indent=2), encoding="utf-8")
+    temporary_path.replace(UPLOADED_LIST_PATH)
+
+
+def read_uploaded_names():
+    """Returns the names of the files that came in through /upload, sorted.
+    A missing or unreadable list gives []. A name that is not a safe file name is skipped and logged:
+    the list is a file on disk, and these names are later used to delete files."""
+    if not UPLOADED_LIST_PATH.exists():
+        return []
+    try:
+        stored = json.loads(UPLOADED_LIST_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        write_log("upload.log", "Uploaded list cannot be read", f"{type(error).__name__}: {error}", logging.ERROR)
+        return []
+    if not isinstance(stored, list):
+        write_log("upload.log", "Uploaded list cannot be read", "the file does not hold a list", logging.ERROR)
+        return []
+
+    names = []
+    for name in stored:
+        try:
+            is_safe = isinstance(name, str) and make_safe_file_name(name) == name
+        except ValueError:
+            is_safe = False
+        if is_safe:
+            names.append(name)
+        else:
+            write_log("upload.log", "Uploaded list has an unsafe name", f"skipped {name!r}", logging.WARNING)
+    return sorted(set(names))
+
+
+def remember_uploaded_name(safe_file_name):
+    """Adds one file name to the list of uploaded files."""
+    with _uploaded_list_lock:
+        names = read_uploaded_names()
+        if safe_file_name not in names:
+            names.append(safe_file_name)
+        _write_uploaded_names(names)
+
+
+def forget_uploaded_name(safe_file_name):
+    """Removes one file name from the list of uploaded files. A name that is not in the list is ignored."""
+    with _uploaded_list_lock:
+        names = read_uploaded_names()
+        if safe_file_name in names:
+            names.remove(safe_file_name)
+            _write_uploaded_names(names)
 
 
 if __name__ == "__main__":

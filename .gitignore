@@ -8,3 +8,7 @@ data/logs/
 app/logs/*.db
 app/ingest/scratch.py
 chromadb/
+data/uploaded_files.json
+data/uploaded_files.json.tmp
+data/bkp-docs/*
+data/bkp_docs/*

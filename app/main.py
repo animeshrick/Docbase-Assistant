@@ -14,8 +14,10 @@ from app.logs.request_log import write_log
 from app.model import AskRequest, AskResponse, SourceItem
 from app.ingest.upload_files import (
     MAX_PDF_PAGES, MAX_UPLOAD_BYTES,
-    check_pdf_header, count_pdf_pages, name_is_taken, save_upload_file,
+    check_pdf_header, count_pdf_pages, document_paths, forget_uploaded_name, name_is_taken,
+    read_uploaded_names, remember_uploaded_name, save_upload_file,
 )
+from app.retrieval.vector_store import delete_source
 from app.paths import RAW_DOCS_DIR
 
 
@@ -24,6 +26,22 @@ app = FastAPI(title="Docbase Assistant")
 # The one sentence the client gets when there is no answer to show. /ask sends it when the model
 # says NOT_FOUND, and also when an answer comes back without any valid source.
 NOT_FOUND_MESSAGE = "I could not find this in the documents."
+
+# How many characters of a chunk are shown with each source in the /ask response.
+EXCERPT_CHARACTERS = 200
+
+
+def make_excerpt(chunk_text, max_characters=EXCERPT_CHARACTERS):
+    """Returns the start of a chunk as one line: line breaks and repeated spaces become one space.
+    A longer text is cut at the last whole word and ends with "..."."""
+    one_line = " ".join(chunk_text.split())
+    if len(one_line) <= max_characters:
+        return one_line
+    shortened = one_line[:max_characters]
+    last_space = shortened.rfind(" ")
+    if last_space > 0:
+        shortened = shortened[:last_space]
+    return shortened + "..."
 
 
 def check_password(x_password: str | None = Header(default=None)):
@@ -87,6 +105,8 @@ def ask(request: AskRequest):
                 page_start=metadata["page_start"],
                 page_end=metadata["page_end"],
                 similarity=round(hit["similarity"], 3),
+                section_heading=metadata["section_heading"],
+                excerpt=make_excerpt(hit["text"]),
             ))
         else:
             write_log("ai_ask.log", "Model used a chunk number that does not exist",
@@ -200,11 +220,53 @@ def upload(file: UploadFile):
         write_log("upload.log", "Rejected upload", f"file={safe_file_name!r}, reason=no text found", logging.WARNING)
         raise HTTPException(status_code=422, detail="no text found in the PDF")
 
+    # 8. Remember that this file came in through /upload, so "delete uploaded documents" may remove it.
+    #    The document is usable even when this fails, so a failure here is logged and the upload still succeeds.
+    try:
+        remember_uploaded_name(safe_file_name)
+    except OSError as error:
+        write_log("upload.log", "Could not update the uploaded list",
+                  f"file={safe_file_name!r}, {type(error).__name__}: {error}", logging.ERROR)
+
     seconds = time.monotonic() - start_time
     write_log("upload.log", "upload finished",
               f"file={source_file!r}, bytes={saved_bytes}, pages={page_count}, chunks={added}, "
               f"tokens={tokens}, seconds={seconds:.1f}")
     return {"file": source_file, "chunks": added}
+
+
+@app.delete("/documents/uploaded", dependencies=[Depends(check_password)])
+def delete_uploaded_documents():
+    """Deletes every document that came in through /upload: its rows in Chroma and its three files.
+    A document that was put into data/docs by hand (the three policies) is never touched,
+    because it is not in the list of uploaded files.
+    Returns {"deleted": [names], "chunks": rows removed, "failed": [names whose files could not be removed]}."""
+    deleted_names = []
+    failed_names = []
+    removed_chunks = 0
+    for file_name in read_uploaded_names():
+        # 1. the rows in Chroma
+        try:
+            removed_chunks += delete_source(file_name)
+        except Exception as error:
+            write_log("upload.log", "Delete failed", f"file={file_name!r}, {type(error).__name__}: {error}", logging.ERROR)
+            raise HTTPException(status_code=503, detail="the documents could not be deleted, try again later")
+
+        # 2. the PDF and the two .md files. If one cannot be removed (Windows: the file is open),
+        #    the name stays in the list, so the next delete tries again.
+        paths = document_paths(file_name)
+        remove_created_files(paths)
+        if any(path.exists() for path in paths):
+            failed_names.append(file_name)
+            continue
+
+        # 3. take the name off the list
+        forget_uploaded_name(file_name)
+        deleted_names.append(file_name)
+
+    write_log("upload.log", "uploaded documents deleted",
+              f"deleted={deleted_names}, chunks={removed_chunks}, failed={failed_names}", logging.WARNING)
+    return {"deleted": deleted_names, "chunks": removed_chunks, "failed": failed_names}
 
 
 if __name__ == "__main__":
